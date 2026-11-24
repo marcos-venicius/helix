@@ -201,13 +201,19 @@ and a letter shows on the right, at least one column away from the name: `M` mod
 (staged), `U` untracked, `R` renamed and `!` in conflict. Directories holding changes, deleted files included, show a `●` in the color of
 their most important change (conflict, then modified, deleted, renamed, added, untracked).
 
-Not to be confused with upstream's `space e`, which opens the file explorer picker.
+`space e` takes the place of upstream's file explorer picker, which is still there as the
+`file_explorer` command in the command palette (`space ?`), and on `space .` for the current
+buffer's directory. The commands behind the keys are `toggle_explorer` (`space e`) and
+`focus_explorer` (`space E`). `toggle_explorer` used to be on `space E` and also focused an open
+panel; a keymap of your own that binds it now only opens and closes the panel, so bind
+`focus_explorer` for that.
 
 ### Usage
 
 | Keys | Action |
 | --- | --- |
-| `space E` | Open and focus the panel. With the panel open, focus it, or close it when it is already focused. |
+| `space e` | Open and focus the panel, or close it. Closing leaves the focus where it was, or gives it back to the editor if the panel had it. |
+| `space E` | Focus the panel, opening it if needed. When the panel already has the focus, give it back to the editor and keep the panel open. |
 | `j`/`k`, arrows | Move. `C-d`/`C-u` move half a page, `gg`/`ge` (or `G`) go to the top/bottom. |
 | `l`, `Right` | Expand a directory (or move into an expanded one), open a file. |
 | `h`, `Left` | Collapse a directory, or go to the parent directory. |
@@ -227,12 +233,12 @@ Not to be confused with upstream's `space e`, which opens the file explorer pick
 | `Esc`, `C-w l` | Give the focus back to the editor. From the leftmost view, `C-w h` focuses the panel again. |
 | `q` | Close the panel. |
 
-Keys that lead to a picker or a prompt keep working while the panel is focused: `:`, and in the
-space menu (wherever it is mapped) the pickers, `space E`, global search, the command palette, the
-Claude Code popup and the git diff view. `jump_view_right` (`C-w l`, `space w l`) goes back to the
-editor. Other keys the panel doesn't use are ignored, and other
-space menu entries (`space p`, `space c`, `space w`, ...) cancel the menu, so they can't edit the
-buffer behind the panel. Terminal pastes are ignored too. A sticky menu entered before focusing the
+Keys that lead to a picker, a prompt or the panel keep working while the panel is focused: `:`,
+and in the space menu (wherever it is mapped) the pickers, `space e`, `space E`, global search, the
+command palette, the Claude Code popup and the git diff view. `jump_view_right` (`C-w l`, `space w l`)
+goes back to the editor. Other keys the panel doesn't use are ignored, and other space menu entries
+(`space p`, `space c`, `space w`, ...) cancel the menu, so they can't edit the buffer behind the
+panel. Terminal pastes are ignored too. A sticky menu entered before focusing the
 panel keeps its keys until `Esc`. Clicking the panel in insert mode goes back to normal mode.
 
 The panel gives the focus back to the editor as soon as the editor moves to another view, buffer or
