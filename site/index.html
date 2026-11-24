@@ -240,6 +240,17 @@
   .notice li { margin: 8px 0; }
   .notice li strong { color: var(--warn-text); }
 
+  /* where the fork differs from the official docs */
+  .diff-docs h3 { font-family: var(--mono); font-size: 1rem; color: var(--accent); margin: 28px 0 10px; }
+  .diff-docs h3:first-of-type { margin-top: 0; }
+  .table-scroll { overflow-x: auto; border: 1px solid var(--border); border-radius: 10px; }
+  .diff-docs table { width: 100%; border-collapse: collapse; font-size: 0.95rem; }
+  .diff-docs th, .diff-docs td { text-align: left; vertical-align: top; padding: 10px 14px; border-top: 1px solid var(--border); }
+  .diff-docs thead th { border-top: none; background: var(--surface); color: var(--text); font-weight: 600; }
+  .diff-docs td { color: var(--muted); }
+  .diff-docs td:first-child { white-space: nowrap; color: var(--text); }
+  .diff-docs th:first-child { white-space: nowrap; }
+
   /* smaller differences, without a screenshot */
   .changes { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
   .changes li { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 16px 18px; }
@@ -324,6 +335,7 @@
     <a class="brand" href="#"><svg class="logo" width="26" height="26" aria-hidden="true"><use href="#logo"/></svg>marcos/helix</a>
     <nav class="links">
       <a href="#read-first">Read first</a>
+      <a href="#vs-docs">Differences</a>
       <a href="#features">Features</a>
       <a href="#install">Install</a>
       <a href="https://github.com/marcos-venicius/helix">GitHub</a>
@@ -364,7 +376,8 @@
         <ul>
           <li><strong>It's a fork, not a new editor.</strong> Everything that isn't listed on this page
             is plain Helix and works exactly as described in the
-            <a href="https://docs.helix-editor.com/">Helix documentation</a>.</li>
+            <a href="https://docs.helix-editor.com/">Helix documentation</a>. The places where the
+            fork differs from it are <a href="#vs-docs">listed below</a>.</li>
           <li><strong>It's a personal build.</strong> It grows with what I need day to day, not
             with a roadmap. Features are added when I need them, and shaped by how I use them.</li>
           <li><strong>It's not necessarily stable.</strong> I can't promise there are no bugs, and
@@ -380,6 +393,48 @@
           <li><strong>Much of it is written with AI assistance.</strong> Since it's a personal build, I
             use AI tools heavily to move faster on the fork's changes.</li>
         </ul>
+      </div>
+    </div>
+  </section>
+
+  <section id="vs-docs" class="diff-docs">
+    <div class="wrap">
+      <h2>Differences from the official docs</h2>
+      <p class="sub">
+        Read the <a href="https://docs.helix-editor.com/">Helix documentation</a>: it describes this
+        fork too, except for what's below. First what works differently from what it says, then
+        what it doesn't mention at all.
+      </p>
+
+      <h3>Works differently</h3>
+      <div class="table-scroll">
+        <table>
+          <thead><tr><th>Key or behaviour</th><th>Official docs</th><th>This fork</th></tr></thead>
+          <tbody>
+            <tr><td><kbd>space</kbd> <kbd>e</kbd></td><td>Opens the file explorer picker at the workspace root.</td><td>Opens and closes the file explorer side panel. The picker is still in the command palette (<code>file_explorer</code>), and on <kbd>space</kbd> <kbd>.</kbd> for the current buffer's directory.</td></tr>
+            <tr><td><kbd>space</kbd> <kbd>g</kbd></td><td>Opens the changed files picker. Upstream lists only the changes not yet staged, so a file that is fully staged is missing.</td><td>Also lists staged files, like <code>git status</code>.</td></tr>
+            <tr><td><kbd>C-w</kbd> <kbd>h</kbd></td><td>Moves to the split on the left.</td><td>The same, and from the leftmost split it focuses the explorer panel when it's open. So do <kbd>C-w</kbd> <kbd>C-h</kbd>, <kbd>C-w</kbd> <kbd>Left</kbd> and <kbd>space</kbd> <kbd>w</kbd> <kbd>h</kbd>.</td></tr>
+            <tr><td>Binary files</td><td>Opened as text.</td><td>Not opened: a message in the status line says why.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>Not in the official docs</h3>
+      <div class="table-scroll">
+        <table>
+          <thead><tr><th>Key, command or option</th><th>What it does</th></tr></thead>
+          <tbody>
+            <tr><td><kbd>space</kbd> <kbd>E</kbd></td><td>Focuses the explorer panel, opening it if needed, or gives the focus back to the editor.</td></tr>
+            <tr><td><kbd>space</kbd> <kbd>i</kbd>, <code>:claude</code> (<code>:ai</code>)</td><td>Shows or hides the Claude Code popup. <code>:claude</code> with a prompt starts a new session.</td></tr>
+            <tr><td><kbd>space</kbd> <kbd>I</kbd></td><td>Picks a Claude Code session.</td></tr>
+            <tr><td><kbd>space</kbd> <kbd>=</kbd></td><td>Side by side git diff of the current file.</td></tr>
+            <tr><td><kbd>C-g</kbd> in the <kbd>space</kbd> <kbd>g</kbd> picker</td><td>Side by side git diff of the selected file, on top of the picker. Closing the diff goes back to the picker.</td></tr>
+            <tr><td><kbd>space</kbd> <kbd>l</kbd>, <code>:git-log</code></td><td>Git commit log.</td></tr>
+            <tr><td><kbd>space</kbd> <kbd>t</kbd>, <code>:format-table</code></td><td>Formats the Markdown tables in the selections.</td></tr>
+            <tr><td><code>[editor.explorer]</code></td><td>Options of the explorer panel (width, icons, git ignored files, git status...).</td></tr>
+            <tr><td><code>blacksite</code></td><td>A dark theme.</td></tr>
+          </tbody>
+        </table>
       </div>
     </div>
   </section>

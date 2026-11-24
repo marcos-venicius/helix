@@ -48,6 +48,11 @@ Remotes:
   keys, also updates its card in [site/index.html](site/index.html). A small difference that has no
   screenshot (a behaviour change, a theme) gets a short text entry in the page's "Smaller changes"
   section instead of a card.
+- Anything that makes the fork differ from the [official Helix docs](https://docs.helix-editor.com/)
+  (a default key that does something else, a new key, command or option, a behaviour change) also
+  updates the "Differences from the official docs" section of [site/index.html](site/index.html),
+  which lists them for users who read the official docs. Upstream's hand-written book pages
+  (`book/src/*.md` outside `generated/`) are left untouched, to keep merges cheap.
 
 ## Site
 
@@ -60,7 +65,9 @@ is a single HTML file with no build step, styled with the editor's `github_light
 and a button in the header cycles system, light and dark (saved in `localStorage`, applied by an
 inline script in the `<head>` so the page doesn't flash). It summarizes the features and links to
 FORK.md for the details. The features with screenshots are cards in "What the fork adds"; above
-them, "Smaller changes" lists the differences without a screenshot, as short text entries. Its
+them, "Smaller changes" lists the differences without a screenshot, as short text entries, and
+above that, "Differences from the official docs" has two tables: what works differently from what
+the official docs say, and the keys, commands and options they don't mention. Its
 "Read this first" section says what the fork is (a personal build,
 no stability or release guarantees, AI-assisted). Each feature has two screenshots in `site/screenshots/`,
 `<name>-light.webp` (`github_light`) and `<name>-dark.webp` (`blacksite`), WebP 1600x1020, and the
