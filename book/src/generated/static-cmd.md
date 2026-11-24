@@ -100,7 +100,7 @@
 | `file_picker` | Open file picker | normal: `` <space>f ``, select: `` <space>f `` |
 | `file_picker_in_current_buffer_directory` | Open file picker at current buffer's directory |  |
 | `file_picker_in_current_directory` | Open file picker at current working directory | normal: `` <space>F ``, select: `` <space>F `` |
-| `file_explorer` | Open file explorer in workspace root | normal: `` <space>e ``, select: `` <space>e `` |
+| `file_explorer` | Open file explorer in workspace root |  |
 | `file_explorer_in_current_buffer_directory` | Open file explorer at current buffer's directory | normal: `` <space>. ``, select: `` <space>. `` |
 | `file_explorer_in_current_directory` | Open file explorer at current working directory |  |
 | `code_action` | Perform code action | normal: `` <space>a ``, select: `` <space>a `` |
@@ -305,7 +305,8 @@
 | `claude_session_picker` | Open Claude Code session picker | normal: `` <space>I ``, select: `` <space>I `` |
 | `git_diff_view` | Open a side by side git diff of the current file | normal: `` <space>= ``, select: `` <space>= `` |
 | `commit_picker` | Open the git commit log picker | normal: `` <space>l ``, select: `` <space>l `` |
-| `toggle_explorer` | Toggle the file explorer side panel | normal: `` <space>E ``, select: `` <space>E `` |
+| `toggle_explorer` | Open or close the file explorer side panel | normal: `` <space>e ``, select: `` <space>e `` |
+| `focus_explorer` | Focus the file explorer side panel, opening it if needed | normal: `` <space>E ``, select: `` <space>E `` |
 | `format_table` | Format the Markdown tables in the selections | normal: `` <space>t ``, select: `` <space>t `` |
 | `rename_symbol` | Rename symbol | normal: `` <space>r ``, select: `` <space>r `` |
 | `increment` | Increment item under cursor | normal: `` <C-a> ``, select: `` <C-a> `` |

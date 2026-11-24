@@ -1,7 +1,7 @@
-//! A file tree in a side panel on the left of the editor, toggled with `space E`. Files ignored by
-//! git are dimmed (or hidden with `editor.explorer.hide-gitignored`), files changed in git are
-//! marked (see [`git_status`]), and the panel can create, rename, move (cut and paste) and delete
-//! files.
+//! A file tree in a side panel on the left of the editor, opened and closed with `space e` and
+//! focused with `space E`. Files ignored by git are dimmed (or hidden with
+//! `editor.explorer.hide-gitignored`), files changed in git are marked (see [`git_status`]), and
+//! the panel can create, rename, move (cut and paste) and delete files.
 //!
 //! The panel lives in [`EditorView`], which shrinks the editor area to make room for it and hands
 //! it the keys while it is focused. Keys the panel doesn't use go to the editor keymap only when
@@ -411,9 +411,9 @@ impl Explorer {
 
     /// Handles a key when the panel is focused. Returns `None` when the key is for the editor: the
     /// panel isn't focused, or the key leads to a command that opens a picker or a prompt, so
-    /// `space E`, the pickers and `:` keep working from the panel. Key sequences that lead
-    /// elsewhere are cancelled. While a deletion waits for its confirmation the panel takes every
-    /// key, so that only the very next one can confirm it.
+    /// `space e`, `space E`, the pickers and `:` keep working from the panel. Key sequences that
+    /// lead elsewhere are cancelled. While a deletion waits for its confirmation the panel takes
+    /// every key, so that only the very next one can confirm it.
     pub fn handle_key(
         &mut self,
         key: KeyEvent,
@@ -1045,13 +1045,57 @@ pub fn jump_left(cx: &mut commands::Context) -> bool {
     true
 }
 
-/// `space E`: opens and focuses the panel, focuses it when open but not focused, or closes it.
-pub fn toggle(editor_view: &mut EditorView, editor: &Editor) {
-    match &mut editor_view.explorer {
-        Some(explorer) if explorer.is_focused() => editor_view.explorer = None,
-        Some(explorer) => explorer.focus(editor),
-        None => editor_view.explorer = Some(Explorer::new(editor)),
+/// What `space e` (`toggle_explorer`) and `space E` (`focus_explorer`) do with the panel.
+#[derive(Debug, PartialEq, Eq)]
+enum PanelAction {
+    /// Open the panel, focused.
+    Open,
+    /// Close the panel. The focus stays where it was, or goes back to the editor.
+    Close,
+    /// Give the focus to the open panel.
+    Focus,
+    /// Give the focus back to the editor, keeping the panel open.
+    Unfocus,
+}
+
+/// `space e`: opens and focuses the panel, or closes it, focused or not.
+fn toggle_action(explorer: Option<&Explorer>) -> PanelAction {
+    match explorer {
+        Some(_) => PanelAction::Close,
+        None => PanelAction::Open,
     }
+}
+
+/// `space E`: opens and focuses the panel, focuses it when open, or gives the focus back to the
+/// editor when it is already focused.
+fn focus_action(explorer: Option<&Explorer>) -> PanelAction {
+    match explorer {
+        Some(explorer) if explorer.is_focused() => PanelAction::Unfocus,
+        Some(_) => PanelAction::Focus,
+        None => PanelAction::Open,
+    }
+}
+
+fn apply(editor_view: &mut EditorView, editor: &Editor, action: PanelAction) {
+    match (action, &mut editor_view.explorer) {
+        (PanelAction::Open, _) => editor_view.explorer = Some(Explorer::new(editor)),
+        (PanelAction::Close, _) => editor_view.explorer = None,
+        (PanelAction::Focus, Some(explorer)) => explorer.focus(editor),
+        (PanelAction::Unfocus, Some(explorer)) => explorer.unfocus(),
+        (PanelAction::Focus | PanelAction::Unfocus, None) => {}
+    }
+}
+
+/// `space e`: opens and focuses the panel, or closes it.
+pub fn toggle(editor_view: &mut EditorView, editor: &Editor) {
+    let action = toggle_action(editor_view.explorer.as_ref());
+    apply(editor_view, editor, action);
+}
+
+/// `space E`: opens or focuses the panel, or gives the focus back to the editor.
+pub fn focus(editor_view: &mut EditorView, editor: &Editor) {
+    let action = focus_action(editor_view.explorer.as_ref());
+    apply(editor_view, editor, action);
 }
 
 /// Refreshes the panel and selects `path` once the prompt that changed the files has closed. When
@@ -1227,6 +1271,7 @@ fn opens_ui(name: &str) -> bool {
                 | "command_palette"
                 | "global_search"
                 | "toggle_explorer"
+                | "focus_explorer"
                 | "claude_code"
                 | "git_diff_view"
         )
@@ -1444,7 +1489,7 @@ pub mod bench {
         }
     }
 
-    /// Opens a panel on `root` and reveals `path`, like `space E` does for the current buffer.
+    /// Opens a panel on `root` and reveals `path`, like `space e` does for the current buffer.
     pub fn reveal(root: &Path, path: &Path) -> usize {
         let mut explorer = Explorer::empty(root.to_path_buf());
         explorer.rebuild();
@@ -1672,6 +1717,7 @@ mod tests {
             &[key!(' ')],
             &[key!(':')],
             &[key!(' '), key!('f')],
+            &[key!(' '), key!('e')],
             &[key!(' '), key!('E')],
             &[key!(' '), key!('s')],
             &[key!(' '), key!('/')],
@@ -1741,7 +1787,10 @@ mod tests {
         );
         let selected = |explorer: &Explorer| {
             let path = &explorer.selected().unwrap().path;
-            path.strip_prefix(root).unwrap().to_string_lossy().into_owned()
+            path.strip_prefix(root)
+                .unwrap()
+                .to_string_lossy()
+                .into_owned()
         };
         assert_eq!(selected(&explorer), "src");
 
@@ -1873,6 +1922,23 @@ mod tests {
             explorer.cut.as_deref(),
             Some(Path::new("/project/app/main.rs"))
         );
+    }
+
+    #[test]
+    fn space_e_toggles_and_space_shift_e_focuses() {
+        let dir = repo();
+        let mut explorer = Explorer::empty(dir.path().to_path_buf());
+
+        assert_eq!(toggle_action(None), PanelAction::Open);
+        assert_eq!(focus_action(None), PanelAction::Open);
+
+        explorer.focused = true;
+        assert_eq!(toggle_action(Some(&explorer)), PanelAction::Close);
+        assert_eq!(focus_action(Some(&explorer)), PanelAction::Unfocus);
+
+        explorer.focused = false;
+        assert_eq!(toggle_action(Some(&explorer)), PanelAction::Close);
+        assert_eq!(focus_action(Some(&explorer)), PanelAction::Focus);
     }
 
     #[test]

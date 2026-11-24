@@ -612,7 +612,8 @@ impl MappableCommand {
         claude_session_picker, "Open Claude Code session picker",
         git_diff_view, "Open a side by side git diff of the current file",
         commit_picker, "Open the git commit log picker",
-        toggle_explorer, "Toggle the file explorer side panel",
+        toggle_explorer, "Open or close the file explorer side panel",
+        focus_explorer, "Focus the file explorer side panel, opening it if needed",
         format_table, "Format the Markdown tables in the selections",
         rename_symbol, "Rename symbol",
         increment, "Increment item under cursor",
@@ -6805,6 +6806,14 @@ fn toggle_explorer(cx: &mut Context) {
     cx.callback.push(Box::new(|compositor, cx| {
         if let Some(editor_view) = compositor.find::<ui::EditorView>() {
             ui::explorer::toggle(editor_view, cx.editor)
+        }
+    }));
+}
+
+fn focus_explorer(cx: &mut Context) {
+    cx.callback.push(Box::new(|compositor, cx| {
+        if let Some(editor_view) = compositor.find::<ui::EditorView>() {
+            ui::explorer::focus(editor_view, cx.editor)
         }
     }));
 }

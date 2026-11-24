@@ -399,7 +399,8 @@ pub struct Config {
     pub auto_info: bool,
     pub file_picker: FilePickerConfig,
     pub file_explorer: FileExplorerConfig,
-    /// Side panel with a file tree, toggled with `space E` (fork feature).
+    /// Side panel with a file tree, opened and closed with `space e`, focused with `space E` (fork
+    /// feature).
     pub explorer: ExplorerConfig,
     /// Configuration of the statusline elements
     pub statusline: StatusLineConfig,

@@ -45,7 +45,7 @@ pub struct EditorView {
     spinners: ProgressSpinners,
     /// Tracks if the terminal window is focused by reaction to terminal focus events
     terminal_focused: bool,
-    /// File tree side panel, toggled with `space E`.
+    /// File tree side panel, opened and closed with `space e`, focused with `space E`.
     pub explorer: Option<Explorer>,
 }
 
