@@ -215,6 +215,7 @@ panel; a keymap of your own that binds it now only opens and closes the panel, s
 | `space e` | Open and focus the panel, or close it. Closing leaves the focus where it was, or gives it back to the editor if the panel had it. |
 | `space E` | Focus the panel, opening it if needed. When the panel already has the focus, give it back to the editor and keep the panel open. |
 | `j`/`k`, arrows | Move. `C-d`/`C-u` move half a page, `gg`/`ge` (or `G`) go to the top/bottom. |
+| Mouse wheel | Scroll the list, like in the editor: the view moves right away by `scroll-lines`, and the selection is dragged along only when it would leave the screen. Works without focusing the panel. |
 | `l`, `Right` | Expand a directory (or move into an expanded one), open a file. |
 | `h`, `Left` | Collapse a directory, or go to the parent directory. |
 | `Enter`, mouse click | Expand/collapse a directory, open a file. |

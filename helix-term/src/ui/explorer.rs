@@ -782,9 +782,12 @@ impl Explorer {
             editor.set_status("Delete cancelled");
         }
         self.prefix = None;
+        // Like the editor: the view moves by `scroll-lines`, dragging the selection along when it
+        // would leave the screen.
+        let lines = editor.config().scroll_lines.unsigned_abs() as isize;
         match event.kind {
-            MouseEventKind::ScrollDown => self.move_cursor(3),
-            MouseEventKind::ScrollUp => self.move_cursor(-3),
+            MouseEventKind::ScrollDown => self.scroll_by(lines),
+            MouseEventKind::ScrollUp => self.scroll_by(-lines),
             MouseEventKind::ScrollRight => self.hscroll += SIDEWAYS,
             MouseEventKind::ScrollLeft => self.hscroll = self.hscroll.saturating_sub(SIDEWAYS),
             MouseEventKind::Down(MouseButton::Left) => {
@@ -1606,6 +1609,19 @@ mod tests {
             .collect()
     }
 
+    /// `count` files named by their index, directly in `dir`.
+    fn flat_nodes(dir: &Path, count: usize) -> Vec<Node> {
+        (0..count)
+            .map(|index| Node {
+                path: dir.join(index.to_string()),
+                name: index.to_string(),
+                depth: 0,
+                is_dir: false,
+                ignored: false,
+            })
+            .collect()
+    }
+
     fn repo() -> tempfile::TempDir {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
@@ -1668,15 +1684,7 @@ mod tests {
     fn view_keys_scroll_like_the_editor() {
         let dir = repo();
         let mut explorer = Explorer::empty(dir.path().to_path_buf());
-        explorer.nodes = (0..20)
-            .map(|index| Node {
-                path: dir.path().join(index.to_string()),
-                name: index.to_string(),
-                depth: 0,
-                is_dir: false,
-                ignored: false,
-            })
-            .collect();
+        explorer.nodes = flat_nodes(dir.path(), 20);
         explorer.body = Rect::new(0, 0, 10, 6);
         explorer.cursor = 10;
         explorer.view_key(key!('z'));
@@ -1703,6 +1711,41 @@ mod tests {
         assert_eq!(explorer.cursor, 19);
         explorer.goto_key(key!('g'));
         assert_eq!(explorer.cursor, 0);
+    }
+
+    #[test]
+    fn mouse_wheel_scrolls_the_view_at_once() {
+        let dir = repo();
+        let mut explorer = Explorer::empty(dir.path().to_path_buf());
+        explorer.nodes = flat_nodes(dir.path(), 20);
+        explorer.body = Rect::new(0, 0, 10, 6);
+        // `handle_mouse` needs a whole editor: these are the wheel's `scroll_by(±scroll-lines)`,
+        // with the default of 3.
+        // With the selection at the top, the view moves right away and drags the selection along.
+        explorer.scroll_by(3);
+        assert_eq!((explorer.scroll, explorer.cursor), (3, 3));
+        // A selection still on screen stays where it is.
+        explorer.cursor = 7;
+        explorer.scroll_by(3);
+        assert_eq!((explorer.scroll, explorer.cursor), (6, 7));
+        explorer.scroll_by(-3);
+        explorer.scroll_by(-3);
+        assert_eq!((explorer.scroll, explorer.cursor), (0, 5));
+
+        // It stops with the last entry at the top, the selection held on it, like the editor.
+        for _ in 0..10 {
+            explorer.scroll_by(3);
+        }
+        assert_eq!((explorer.scroll, explorer.cursor), (19, 19));
+        explorer.scroll_by(-3);
+        assert_eq!((explorer.scroll, explorer.cursor), (16, 19));
+
+        // An empty tree has nothing to scroll.
+        explorer.nodes.clear();
+        explorer.cursor = 0;
+        explorer.scroll = 0;
+        explorer.scroll_by(3);
+        assert_eq!((explorer.scroll, explorer.cursor), (0, 0));
     }
 
     #[test]
