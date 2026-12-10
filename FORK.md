@@ -13,6 +13,7 @@ as in the [Helix documentation](https://docs.helix-editor.com/).
 - [Markdown table formatting](#markdown-table-formatting)
 - [Binary files are not opened](#binary-files-are-not-opened)
 - [Blacksite theme](#blacksite-theme)
+- [Sereno themes](#sereno-themes)
 
 To build and install the fork, from the `marcos` branch:
 
@@ -81,6 +82,15 @@ are aligned, with `╱` filler where one side has no line. Both sides get syntax
 within a changed line, only the words that changed are highlighted. When the file is open with
 unsaved changes, the right side shows the buffer and its title says `[modified]`.
 
+The diff can also be inline, in a single column: unchanged lines once, with both line numbers, and
+in each hunk its removed lines followed by its added lines. `i` switches between the two layouts,
+and [`[editor.diff-view]`](#configuration) sets the one a diff opens with.
+
+The titles on top only have the file name (`HEAD: main.rs`, `Working tree: main.rs`), so a long
+path doesn't hide it, and the line below them has the whole path. Inline, the titles are joined
+with an arrow (`HEAD: main.rs → Working tree: main.rs`), and the path is shown once, or as
+`old → new` for a renamed file.
+
 ### Usage
 
 | Keys | Action |
@@ -92,18 +102,24 @@ Inside the diff:
 
 | Keys | Action |
 | --- | --- |
-| `n` / `N`, `]c` / `[c` | Next / previous hunk |
+| `n` / `N` | Next / previous hunk |
 | `j` / `k`, `C-d` / `C-u`, `C-f` / `C-b`, `PageDown` / `PageUp`, mouse wheel | Scroll |
 | `gg` / `ge`, `G` | Top / bottom |
 | `h` / `l`, `0` | Scroll horizontally, back to the start of the line |
 | `gh` / `gl` | Scroll horizontally all the way to the start / to the end of the longest line |
 | `w` | Wrap long lines, or scroll them horizontally again |
+| `i` | Switch between side by side and inline, keeping the same line at the top. The next diffs open the same way until Helix is closed, whatever the configuration says |
 | `Enter` | Close the diff (and the picker it was opened from) and open the file at the current hunk |
+| `?` | Show these keys, until the next key |
 | `q`, `Esc` | Close |
 
-The footer shows the current hunk (e.g. `hunk 2/5`), and its line numbers are bold. New files
-(untracked or staged) only have a right side, and deleted files only have a left side. Renamed files
-are compared with their old path in HEAD.
+The footer, like a statusline, shows the current hunk (e.g. `hunk 2/5`), whose line numbers are
+bold, and the layout (`side by side` or `inline`, with `· wrap` when long lines wrap). The keys
+aren't listed on screen: `?` shows them in the editor's info box, and `g` shows the keys that can
+follow it, like the `g` of the editor (unless `editor.auto-info` is off).
+
+New files (untracked or staged) only have a right side, and deleted files only have a left side.
+Renamed files are compared with their old path in HEAD.
 
 Long lines wrap when soft wrap is on for the file, as in the editor: the setting of its buffer when it
 is open, otherwise `soft-wrap.enable` of its language or of `[editor.soft-wrap]`. Continuation lines
@@ -117,6 +133,15 @@ on screen even when the lines around it are paragraphs.
 Both versions are highlighted in the background, in parallel, so a large file doesn't freeze the
 editor: the diff opens at once with a "Computing the diff…" message and fills in when it's ready.
 `q`/`Esc` meanwhile cancels it. An unchanged file says "No changes" right away.
+
+### Configuration
+
+```toml
+[editor.diff-view]
+layout = "side-by-side" # how a diff opens: "side-by-side" or "inline"
+```
+
+`i` overrides it for the rest of the session.
 
 ### Limitations
 
@@ -393,9 +418,31 @@ and a green, amber or cyan cursor and status line for normal, insert and select 
 theme = "blacksite"
 ```
 
-Or `:theme blacksite` to try it. Matching colors for Alacritty and tmux live in the
-config-manager dotfiles, which use it as the dark theme of the system theme.
+Or `:theme blacksite` to try it.
 
 ### Limitations
 
 - It needs true colors. On a 256 color terminal the near-black shades collapse into each other.
+
+## Sereno themes
+
+A pair of themes, `sereno_light` for a lit room and `sereno_dark` for a dim one, with the same
+roles in both: blue functions, purple keywords, green strings, teal types and orange constants.
+They are built for legibility: the syntax colors share one perceived lightness (OKLCH), so none
+stands out more than the others, and each keeps its contrast on the changed word highlight of the
+[git diff](#side-by-side-git-diff). They are the themes of the
+[fork's page](https://marcos-venicius.github.io/helix/) and of its screenshots.
+
+### Usage
+
+```toml
+theme = "sereno_light" # or "sereno_dark"
+```
+
+Or `:theme sereno_light` / `:theme sereno_dark` to try them. Matching colors for Alacritty and tmux
+live in the config-manager dotfiles, which switch between the two with the system theme.
+
+### Limitations
+
+- They need true colors. On a 256 color terminal the warm grays of the background, the panels and
+  the cursor line collapse into each other.

@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>marcos/helix — a personal fork of the Helix editor</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2339d98a'/%3E%3Cg fill='none' stroke='%23070a09' stroke-width='2.4' stroke-linecap='round'%3E%3Ccircle cx='10' cy='8' r='2.6'/%3E%3Ccircle cx='22' cy='8' r='2.6'/%3E%3Ccircle cx='16' cy='24.5' r='2.6'/%3E%3Cpath d='M10 10.6v2.4a4 4 0 0 0 4 4h4a4 4 0 0 0 4-4v-2.4M16 17v4.9'/%3E%3C/g%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%239fcbfe'/%3E%3Cg fill='none' stroke='%23171a1d' stroke-width='2.4' stroke-linecap='round'%3E%3Ccircle cx='10' cy='8' r='2.6'/%3E%3Ccircle cx='22' cy='8' r='2.6'/%3E%3Ccircle cx='16' cy='24.5' r='2.6'/%3E%3Cpath d='M10 10.6v2.4a4 4 0 0 0 4 4h4a4 4 0 0 0 4-4v-2.4M16 17v4.9'/%3E%3C/g%3E%3C/svg%3E">
 <meta name="description" content="A personal fork of the Helix editor: upstream Helix plus a Claude Code popup, side by side git diffs, a git commit log, a file explorer panel and a Markdown table formatter. Not a new editor.">
 <meta name="author" content="Marcos Sousa">
-<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#070a09" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f6f4f0" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#171a1d" media="(prefers-color-scheme: dark)">
 <script>
   // set the forced theme before the first paint, so the page doesn't flash
   try {
@@ -56,73 +56,73 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&display=swap">
 <style>
-  /* the editor's themes: github_light in light mode, blacksite in dark mode.
+  /* the editor's themes: sereno_light in light mode, sereno_dark in dark mode.
      The page follows the system unless the toggle forces one (data-theme on <html>) */
   :root {
     color-scheme: light;
-    --bg: #ffffff;
-    --surface: #f6f8fa;
-    --text: #24292f;
-    --muted: #57606a;
-    --border: #d0d7de;
-    --accent: #0969da;
-    --accent-soft: #ddf4ff;
-    --link: #0969da;
-    --heading: #0550ae;
-    --warn-bg: #fff8c5;
-    --warn-border: #d4a72c;
-    --warn-text: #7d4e00;
-    --warn-body: #4d2d00;
-    --code-bg: #eaeef2;
-    --code-text: #953800;
-    --kbd-bg: #f6f8fa;
-    --kbd-border: #afb8c1;
-    --shadow: rgba(31, 35, 40, 0.15);
+    --bg: #f6f4f0;
+    --surface: #ebe9e4;
+    --text: #25292f;
+    --muted: #66635a;
+    --border: #d6d4cd;
+    --accent: #184687;
+    --accent-soft: #ccdff3;
+    --link: #215da5;
+    --heading: #184687;
+    --warn-bg: rgba(152, 102, 0, 0.08);
+    --warn-border: rgba(152, 102, 0, 0.4);
+    --warn-text: #743610;
+    --warn-body: #25292f;
+    --code-bg: #ebe9e4;
+    --code-text: #743610;
+    --kbd-bg: #efeee8;
+    --kbd-border: #cccbc3;
+    --shadow: rgba(37, 41, 47, 0.15);
     --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   }
   @media (prefers-color-scheme: dark) {
     :root:not([data-theme="light"]) {
       color-scheme: dark;
-      --bg: #070a09;
-      --surface: #0c110f;
-      --text: #b4c4b9;
-      --muted: #8aa293;
-      --border: #1a2620;
-      --accent: #39d98a;
-      --accent-soft: rgba(57, 217, 138, 0.12);
-      --link: #5cc8cf;
-      --heading: #6dffaf;
-      --warn-bg: rgba(201, 176, 106, 0.07);
-      --warn-border: rgba(201, 176, 106, 0.35);
-      --warn-text: #c9b06a;
-      --warn-body: #b4c4b9;
-      --code-bg: #111915;
-      --code-text: #c9b06a;
-      --kbd-bg: #0c110f;
-      --kbd-border: #2f3d35;
-      --shadow: rgba(0, 0, 0, 0.6);
+      --bg: #171a1d;
+      --surface: #1d2125;
+      --text: #dad7cf;
+      --muted: #81878d;
+      --border: #2c3136;
+      --accent: #9fcbfe;
+      --accent-soft: rgba(159, 203, 254, 0.12);
+      --link: #73b0ee;
+      --heading: #9fcbfe;
+      --warn-bg: rgba(230, 181, 93, 0.07);
+      --warn-border: rgba(230, 181, 93, 0.35);
+      --warn-text: #e6b55d;
+      --warn-body: #dad7cf;
+      --code-bg: #22272c;
+      --code-text: #f5bd94;
+      --kbd-bg: #1d2125;
+      --kbd-border: #3a4046;
+      --shadow: rgba(0, 0, 0, 0.5);
     }
   }
   :root[data-theme="dark"] {
     color-scheme: dark;
-    --bg: #070a09;
-    --surface: #0c110f;
-    --text: #b4c4b9;
-    --muted: #8aa293;
-    --border: #1a2620;
-    --accent: #39d98a;
-    --accent-soft: rgba(57, 217, 138, 0.12);
-    --link: #5cc8cf;
-    --heading: #6dffaf;
-    --warn-bg: rgba(201, 176, 106, 0.07);
-    --warn-border: rgba(201, 176, 106, 0.35);
-    --warn-text: #c9b06a;
-    --warn-body: #b4c4b9;
-    --code-bg: #111915;
-    --code-text: #c9b06a;
-    --kbd-bg: #0c110f;
-    --kbd-border: #2f3d35;
-    --shadow: rgba(0, 0, 0, 0.6);
+    --bg: #171a1d;
+    --surface: #1d2125;
+    --text: #dad7cf;
+    --muted: #81878d;
+    --border: #2c3136;
+    --accent: #9fcbfe;
+    --accent-soft: rgba(159, 203, 254, 0.12);
+    --link: #73b0ee;
+    --heading: #9fcbfe;
+    --warn-bg: rgba(230, 181, 93, 0.07);
+    --warn-border: rgba(230, 181, 93, 0.35);
+    --warn-text: #e6b55d;
+    --warn-body: #dad7cf;
+    --code-bg: #22272c;
+    --code-text: #f5bd94;
+    --kbd-bg: #1d2125;
+    --kbd-border: #3a4046;
+    --shadow: rgba(0, 0, 0, 0.5);
   }
 
   * { box-sizing: border-box; }
@@ -337,6 +337,7 @@
       <a href="#read-first">Read first</a>
       <a href="#vs-docs">Differences</a>
       <a href="#features">Features</a>
+      <a href="#config">Config</a>
       <a href="#install">Install</a>
       <a href="https://github.com/marcos-venicius/helix">GitHub</a>
       <button class="theme-toggle" id="theme-toggle" type="button" data-mode="system" aria-label="Theme: system" title="Theme: system">
@@ -427,12 +428,14 @@
             <tr><td><kbd>space</kbd> <kbd>E</kbd></td><td>Focuses the explorer panel, opening it if needed, or gives the focus back to the editor.</td></tr>
             <tr><td><kbd>space</kbd> <kbd>i</kbd>, <code>:claude</code> (<code>:ai</code>)</td><td>Shows or hides the Claude Code popup. <code>:claude</code> with a prompt starts a new session.</td></tr>
             <tr><td><kbd>space</kbd> <kbd>I</kbd></td><td>Picks a Claude Code session.</td></tr>
-            <tr><td><kbd>space</kbd> <kbd>=</kbd></td><td>Side by side git diff of the current file.</td></tr>
-            <tr><td><kbd>C-g</kbd> in the <kbd>space</kbd> <kbd>g</kbd> picker</td><td>Side by side git diff of the selected file, on top of the picker. Closing the diff goes back to the picker.</td></tr>
+            <tr><td><kbd>space</kbd> <kbd>=</kbd></td><td>Git diff of the current file, side by side or inline.</td></tr>
+            <tr><td><kbd>C-g</kbd> in the <kbd>space</kbd> <kbd>g</kbd> picker</td><td>Git diff of the selected file, on top of the picker. Closing the diff goes back to the picker.</td></tr>
             <tr><td><kbd>space</kbd> <kbd>l</kbd>, <code>:git-log</code></td><td>Git commit log.</td></tr>
             <tr><td><kbd>space</kbd> <kbd>t</kbd>, <code>:format-table</code></td><td>Formats the Markdown tables in the selections.</td></tr>
-            <tr><td><code>[editor.explorer]</code></td><td>Options of the explorer panel (width, icons, git ignored files, git status...).</td></tr>
+            <tr><td><code>[editor.diff-view]</code></td><td>Whether the git diff opens side by side (the default) or inline. <a href="#config">All the options</a>.</td></tr>
+            <tr><td><code>[editor.explorer]</code></td><td>Options of the explorer panel (width, icons, git ignored files, git status...). <a href="#config">All the options</a>.</td></tr>
             <tr><td><code>blacksite</code></td><td>A dark theme.</td></tr>
+            <tr><td><code>sereno_light</code>, <code>sereno_dark</code></td><td>A light and a dark theme, made as a pair.</td></tr>
           </tbody>
         </table>
       </div>
@@ -455,8 +458,15 @@
         </li>
         <li>
           <h3>Blacksite theme</h3>
-          <p>A near-black dark theme with green phosphor accents, the one this page uses in dark mode.
+          <p>A near-black dark theme with green phosphor accents.
             Set <code>theme = "blacksite"</code> in your config.</p>
+        </li>
+        <li>
+          <h3>Sereno themes</h3>
+          <p>A light and a dark theme made as a pair, built for legibility: every syntax color has the
+            same perceived lightness. This page uses them, <code>sereno_light</code> in light mode and
+            <code>sereno_dark</code> in dark mode. Set <code>theme = "sereno_light"</code> or
+            <code>theme = "sereno_dark"</code> in your config.</p>
         </li>
       </ul>
     </div>
@@ -490,12 +500,14 @@
           <div class="text">
             <h3>Side by side git diff</h3>
             <p>A file's HEAD version next to its current contents, with syntax highlighting, aligned
-              changed lines and word level highlights. Unsaved buffer changes are included.</p>
+              changed lines and word level highlights. Unsaved buffer changes are included.
+              <kbd>i</kbd> switches to an inline diff.</p>
           </div>
           <div class="keys">
             <div><span class="k"><kbd>space</kbd> <kbd>=</kbd></span><span class="d">diff of the current file</span></div>
             <div><span class="k"><kbd>C-g</kbd></span><span class="d">diff of the selected file in <kbd>space</kbd> <kbd>g</kbd></span></div>
             <div><span class="k"><kbd>n</kbd> <kbd>N</kbd></span><span class="d">next / previous hunk</span></div>
+            <div><span class="k"><kbd>i</kbd></span><span class="d">side by side / inline</span></div>
           </div>
           <a class="shot light" href="screenshots/commit-diff-light.webp"><img src="screenshots/commit-diff-light.webp" width="1600" height="1020" loading="lazy" alt="Side by side diff of a Rust file: removed lines on the left, added lines on the right, changed words highlighted"></a>
           <a class="shot dark" href="screenshots/commit-diff-dark.webp"><img src="screenshots/commit-diff-dark.webp" width="1600" height="1020" loading="lazy" alt="Side by side diff of a Rust file: removed lines on the left, added lines on the right, changed words highlighted"></a>
@@ -564,6 +576,42 @@
     </div>
   </section>
 
+  <section id="config" class="diff-docs">
+    <div class="wrap">
+      <h2>Configuration</h2>
+      <p class="sub">
+        The options the fork adds to <code>config.toml</code>, next to the
+        <a href="https://docs.helix-editor.com/editor.html">official ones</a>. All of them are
+        optional: leave a section out and its defaults apply.
+      </p>
+
+      <h3>[editor.explorer]</h3>
+      <div class="table-scroll">
+        <table>
+          <thead><tr><th>Option</th><th>Default</th><th>What it does</th></tr></thead>
+          <tbody>
+            <tr><td><code>width</code></td><td><code>30</code></td><td>Width of the panel, in columns, at most half of the screen.</td></tr>
+            <tr><td><code>grow-with-content</code></td><td><code>true</code></td><td>Grows the panel past <code>width</code> to fit the widest visible name, up to half the screen. Off, the panel keeps its width and scrolls sideways.</td></tr>
+            <tr><td><code>hide-gitignored</code></td><td><code>false</code></td><td>Hides the files and directories ignored by git, instead of dimming them.</td></tr>
+            <tr><td><code>icons</code></td><td><code>true</code></td><td>Shows file type icons. They need a Nerd Font: turn it off otherwise.</td></tr>
+            <tr><td><code>auto-reveal</code></td><td><code>true</code></td><td>Expands the tree to the file of the current buffer and selects it whenever the buffer changes, while the panel isn't focused.</td></tr>
+            <tr><td><code>git-status</code></td><td><code>true</code></td><td>Marks the files changed in git (modified, added, untracked...) and the directories holding them.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>[editor.diff-view]</h3>
+      <div class="table-scroll">
+        <table>
+          <thead><tr><th>Option</th><th>Default</th><th>What it does</th></tr></thead>
+          <tbody>
+            <tr><td><code>layout</code></td><td><code>"side-by-side"</code></td><td>How a git diff opens: <code>"side-by-side"</code> or <code>"inline"</code>. <kbd>i</kbd> in the diff switches it for the rest of the session.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
   <section id="install">
     <div class="wrap steps">
       <h2>Install</h2>
@@ -609,7 +657,7 @@ cargo install --path helix-term --locked</code></pre>
     var root = document.documentElement;
     var button = document.getElementById("theme-toggle");
     var order = ["system", "light", "dark"];
-    var colors = { light: "#ffffff", dark: "#070a09" };
+    var colors = { light: "#f6f4f0", dark: "#171a1d" };
     var metas = document.querySelectorAll('meta[name="theme-color"]');
 
     function apply(mode) {

@@ -1,14 +1,17 @@
-//! A read-only, side by side diff between the HEAD version of a file (left) and its current
-//! contents (right). Changed lines are aligned, with filler rows where one side has no line.
+//! A read-only diff between the HEAD version of a file (left) and its current contents (right).
+//! Side by side, changed lines are aligned, with filler rows where one side has no line. Inline,
+//! each hunk lists its removed lines and then its added lines, in a single column.
 
 use std::ops::Range;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU8, Ordering};
 
 use helix_core::syntax::{self, HighlightEvent};
 use helix_core::unicode::width::UnicodeWidthChar;
 use helix_core::{RopeSlice, Selection, Syntax};
-use helix_view::editor::Action;
+use helix_view::editor::{Action, DiffLayout};
 use helix_view::graphics::{Color, CursorKind, Modifier, Rect, Style};
+use helix_view::info::Info;
 use helix_view::input::{Event, KeyEvent, MouseEventKind};
 use helix_view::keyboard::{KeyCode, KeyModifiers};
 use helix_view::{align_view, current, Align, Editor, Theme};
@@ -22,13 +25,40 @@ pub const ID: &str = "git-diff-view";
 /// Unchanged lines kept visible above a hunk when jumping to it.
 const HUNK_CONTEXT: usize = 3;
 
+/// The keys of the view, shown by `?`.
+const HELP: &[(&str, &str)] = &[
+    ("n / N", "Next / previous hunk"),
+    ("j / k", "Scroll down / up"),
+    ("C-d / C-u", "Scroll half a page down / up"),
+    ("C-f / C-b", "Scroll a page down / up"),
+    ("gg / ge, G", "Top / bottom"),
+    ("h / l", "Scroll left / right"),
+    ("0", "Back to the start of the lines"),
+    ("gh / gl", "Start / end of the longest line"),
+    ("w", "Wrap long lines or not"),
+    ("i", "Inline or side by side"),
+    ("Enter", "Open the file at the hunk"),
+    ("q / Esc", "Close"),
+];
+
+/// The keys that can follow `g`, shown when it is pressed, like the `g` of the editor.
+const GOTO: &[(&str, &str)] = &[
+    ("g", "Top"),
+    ("e", "Bottom"),
+    ("h", "Start of the lines"),
+    ("l", "End of the longest line"),
+];
+
 /// Word highlights are dropped when more than this fraction of a line pair changed: at that
 /// point the whole line is different and highlighting every word is just noise.
 const MAX_WORD_CHANGE_RATIO: f32 = 0.6;
 
 /// One version of the file.
 pub struct Side {
+    /// Short title, with the file name: shown above the diff.
     title: String,
+    /// Path of the file, shown below the title. Empty when there is no file.
+    location: String,
     text: String,
     /// Byte range of each line, without the line ending.
     lines: Vec<Range<usize>>,
@@ -41,6 +71,7 @@ impl Side {
     /// main thread.
     pub fn new(
         title: String,
+        location: String,
         text: String,
         path: &Path,
         loader: &syntax::Loader,
@@ -50,6 +81,7 @@ impl Side {
         let highlights = highlight(&text, &lines, path, loader, theme);
         Side {
             title,
+            location,
             text,
             lines,
             highlights,
@@ -161,6 +193,49 @@ fn build_rows(before: &str, after: &str) -> (Vec<Row>, Vec<usize>) {
         a += 1;
     }
     (rows, hunks)
+}
+
+/// The rows of the inline layout, from those of the side by side one: unchanged lines once, and
+/// in each hunk its removed lines, then its added lines. Each row of a hunk has only one side.
+/// Returns the rows and the first row of each hunk.
+fn inline_rows(rows: &[Row]) -> (Vec<Row>, Vec<usize>) {
+    let mut inline = Vec::with_capacity(rows.len());
+    let mut hunks = Vec::new();
+    let mut i = 0;
+    while i < rows.len() {
+        if rows[i].kind == RowKind::Equal {
+            let row = &rows[i];
+            inline.push(Row::new(RowKind::Equal, row.left, row.right));
+            i += 1;
+            continue;
+        }
+        let end = rows[i..]
+            .iter()
+            .position(|row| row.kind == RowKind::Equal)
+            .map_or(rows.len(), |len| i + len);
+        hunks.push(inline.len());
+        let hunk = &rows[i..end];
+        inline.extend(hunk.iter().filter(|row| row.left.is_some()).map(|row| Row {
+            kind: row.kind,
+            left: row.left,
+            right: None,
+            left_words: row.left_words.clone(),
+            right_words: Vec::new(),
+        }));
+        inline.extend(
+            hunk.iter()
+                .filter(|row| row.right.is_some())
+                .map(|row| Row {
+                    kind: row.kind,
+                    left: None,
+                    right: row.right,
+                    left_words: Vec::new(),
+                    right_words: row.right_words.clone(),
+                }),
+        );
+        i = end;
+    }
+    (inline, hunks)
 }
 
 /// Splits a line into words, runs of whitespace and single punctuation characters.
@@ -319,6 +394,7 @@ struct Palette {
     separator: Style,
     title: Style,
     hint: Style,
+    status: Style,
     /// Line, word and sign styles for removed lines (left) and added lines (right).
     minus: ChangeStyle,
     plus: ChangeStyle,
@@ -364,9 +440,26 @@ impl Palette {
             separator: theme.get("ui.window"),
             title: theme.get("ui.statusline").add_modifier(Modifier::BOLD),
             hint: theme.get("ui.statusline.inactive"),
+            status: theme.get("ui.statusline"),
             minus: ChangeStyle::new(theme, "diff.minus", background.bg),
             plus: ChangeStyle::new(theme, "diff.plus", background.bg),
         }
+    }
+}
+
+/// The layout last chosen with `i`, kept while the editor runs: the next diff opens with it.
+/// `CHOSEN_NONE` until `i` is first pressed.
+static CHOSEN: AtomicU8 = AtomicU8::new(CHOSEN_NONE);
+const CHOSEN_NONE: u8 = 0;
+const CHOSEN_SIDE_BY_SIDE: u8 = 1;
+const CHOSEN_INLINE: u8 = 2;
+
+/// Whether a diff opens inline: as the last one was left with `i`, or else as `configured`.
+pub fn opens_inline(configured: DiffLayout) -> bool {
+    match CHOSEN.load(Ordering::Relaxed) {
+        CHOSEN_INLINE => true,
+        CHOSEN_SIDE_BY_SIDE => false,
+        _ => configured == DiffLayout::Inline,
     }
 }
 
@@ -375,8 +468,14 @@ pub type OnOpen = Box<dyn FnOnce(&mut Compositor) + Send>;
 pub struct DiffView {
     left: Side,
     right: Side,
+    /// Rows and first row of each hunk of the layout shown.
     rows: Vec<Row>,
     hunks: Vec<usize>,
+    /// The same for the other layout, swapped in by `toggle_inline`. Both have the same hunks.
+    other_rows: Vec<Row>,
+    other_hunks: Vec<usize>,
+    /// Shows the diff in a single column instead of side by side.
+    inline: bool,
     /// File to open with Enter, if it still exists.
     path: Option<PathBuf>,
     /// Run when Enter opens the file, to close what the view was opened from.
@@ -398,7 +497,7 @@ pub struct DiffView {
     /// Rows of the diff that fit on screen, from the last render. Fewer than `height` when lines
     /// wrap.
     visible: usize,
-    /// First key of a two key sequence (`]c` / `[c`, `gg`, `gh`...).
+    /// First key of a two key sequence (`gg`, `gh`...).
     pending: Option<char>,
     /// Index of the current hunk in `hunks`. Tracked explicitly because several hunks can map
     /// to the same scroll position (near the top or bottom, or when everything fits on screen).
@@ -409,11 +508,14 @@ pub struct DiffView {
     /// While the diff is computed in the background: a token telling this request apart from
     /// later ones, and the path shown meanwhile.
     loading: Option<(u64, String)>,
+    /// The list of keys is shown, until the next key.
+    help: bool,
 }
 
 impl DiffView {
     pub fn new(left: Side, right: Side, path: Option<PathBuf>, tab_width: usize) -> DiffView {
         let (rows, hunks) = build_rows(&left.text, &right.text);
+        let (other_rows, other_hunks) = inline_rows(&rows);
         let scroll = hunks
             .first()
             .map_or(0, |hunk| hunk.saturating_sub(HUNK_CONTEXT));
@@ -429,6 +531,9 @@ impl DiffView {
             right,
             rows,
             hunks,
+            other_rows,
+            other_hunks,
+            inline: false,
             path,
             on_open: None,
             tab_width,
@@ -444,6 +549,7 @@ impl DiffView {
             current: 0,
             positioned: false,
             loading: None,
+            help: false,
         }
     }
 
@@ -452,6 +558,7 @@ impl DiffView {
     pub fn loading(token: u64, label: String) -> DiffView {
         let empty = || Side {
             title: String::new(),
+            location: String::new(),
             text: String::new(),
             lines: Vec::new(),
             highlights: Vec::new(),
@@ -479,6 +586,35 @@ impl DiffView {
     pub fn with_soft_wrap(mut self, wrap: bool) -> DiffView {
         self.wrap = wrap;
         self
+    }
+
+    /// Shows the diff inline instead of side by side.
+    pub fn with_inline(mut self, inline: bool) -> DiffView {
+        if inline != self.inline {
+            self.toggle_inline();
+        }
+        self
+    }
+
+    /// Switches between the side by side and inline layouts, keeping the same line at the top
+    /// and the same current hunk.
+    fn toggle_inline(&mut self) {
+        let top = self.rows.get(self.scroll).map(|row| (row.left, row.right));
+        std::mem::swap(&mut self.rows, &mut self.other_rows);
+        std::mem::swap(&mut self.hunks, &mut self.other_hunks);
+        self.inline = !self.inline;
+        // a line is in both layouts: find the row that shows it now
+        let scroll = top.and_then(|(left, right)| {
+            self.rows.iter().position(|row| match left {
+                Some(_) => row.left == left,
+                None => row.right == right,
+            })
+        });
+        self.scroll = scroll.unwrap_or(0);
+        self.offset = 0;
+        self.hscroll = 0;
+        // the widths change with the layout: the next render fits the position to them
+        self.text_widths = (0, 0);
     }
 
     /// Whether the two sides differ at all.
@@ -690,12 +826,16 @@ impl DiffView {
                 _ => EventResult::Consumed(None),
             };
         }
+        // any key hides the list of keys: `?` and Esc only that, the others do their job too
+        if std::mem::take(&mut self.help) && matches!(key.code, KeyCode::Char('?') | KeyCode::Esc)
+        {
+            return EventResult::Consumed(None);
+        }
         let half_page = (self.height / 2).max(1) as isize;
         let page = self.height.max(1) as isize;
 
         if let Some(prefix) = self.pending.take() {
             match (prefix, key.code) {
-                (']' | '[', KeyCode::Char('c')) => self.jump_to_hunk(prefix == ']'),
                 ('g', KeyCode::Char('g')) => self.scroll_to(0),
                 ('g', KeyCode::Char('e')) => self.scroll_to(usize::MAX),
                 ('g', KeyCode::Char('h')) => self.hscroll = 0,
@@ -722,7 +862,8 @@ impl DiffView {
             KeyCode::Char('G') | KeyCode::End => self.scroll_to(usize::MAX),
             KeyCode::Char('n') => self.jump_to_hunk(true),
             KeyCode::Char('N') => self.jump_to_hunk(false),
-            KeyCode::Char(c @ (']' | '[' | 'g')) => self.pending = Some(c),
+            KeyCode::Char('g') => self.pending = Some('g'),
+            KeyCode::Char('?') => self.help = true,
             KeyCode::Char('h') | KeyCode::Left => self.hscroll = self.hscroll.saturating_sub(4),
             KeyCode::Char('l') | KeyCode::Right => {
                 self.hscroll = (self.hscroll + 4).min(self.max_hscroll())
@@ -732,6 +873,14 @@ impl DiffView {
                 self.wrap = !self.wrap;
                 self.hscroll = 0;
                 self.scroll_to(self.scroll);
+            }
+            KeyCode::Char('i') => {
+                self.toggle_inline();
+                let chosen = match self.inline {
+                    true => CHOSEN_INLINE,
+                    false => CHOSEN_SIDE_BY_SIDE,
+                };
+                CHOSEN.store(chosen, Ordering::Relaxed);
             }
             _ => {}
         }
@@ -748,11 +897,11 @@ impl DiffView {
         height: u16,
         side: &Side,
         line: Option<usize>,
+        gutter: &str,
         kind: RowKind,
         words: &[Range<usize>],
         is_left: bool,
         is_current: bool,
-        number_width: usize,
         palette: &Palette,
     ) {
         let Some(line) = line else {
@@ -776,14 +925,13 @@ impl DiffView {
             Some(_) if is_left => '-',
             Some(_) => '+',
         };
-        let gutter = format!("{:>number_width$} ", line + 1);
         let sign_x = area.x + gutter.len() as u16;
         // the line number and the sign only on the first screen line of a wrapped line
         if skip == 0 {
             surface.set_stringn(
                 area.x,
                 y,
-                &gutter,
+                gutter,
                 area.width as usize,
                 match change {
                     Some(change) if is_current => change.sign.add_modifier(Modifier::BOLD),
@@ -897,9 +1045,10 @@ fn layout(
     (row + 1, col)
 }
 
-/// Where the parts of the view go, for an area of at least 10x3.
+/// Where the parts of the view go, for an area of at least 10x4.
 struct Layout {
     body: Rect,
+    /// Inline, the whole body, and `right_area` is empty.
     left_area: Rect,
     right_area: Rect,
     separator_x: u16,
@@ -911,11 +1060,25 @@ impl DiffView {
     /// Lays the view out in `area`, and fits the scroll position to it: the widths may have
     /// changed, and the height of wrapped rows with them.
     fn update_layout(&mut self, area: Rect) -> Layout {
-        let body = Rect::new(area.x, area.y + 1, area.width, area.height - 2);
-        let half = (area.width - 1) / 2;
-        let left_area = Rect::new(area.x, body.y, half, body.height);
-        let separator_x = area.x + half;
-        let right_area = Rect::new(separator_x + 1, body.y, area.width - half - 1, body.height);
+        // two header lines (titles, paths) and the footer
+        let body = Rect::new(area.x, area.y + 2, area.width, area.height - 3);
+        let (half, left_area, separator_x, right_area) = if self.inline {
+            (
+                area.width,
+                body,
+                area.right(),
+                Rect::new(area.right(), body.y, 0, body.height),
+            )
+        } else {
+            let half = (area.width - 1) / 2;
+            let separator_x = area.x + half;
+            (
+                half,
+                Rect::new(area.x, body.y, half, body.height),
+                separator_x,
+                Rect::new(separator_x + 1, body.y, area.width - half - 1, body.height),
+            )
+        };
         let number_width = self
             .left
             .lines
@@ -924,9 +1087,17 @@ impl DiffView {
             .max(1)
             .to_string()
             .len();
-        // the gutter: line number, a space, the sign and a space
-        let text_width = |area: Rect| (area.width as usize).saturating_sub(number_width + 3);
-        self.text_widths = (text_width(left_area), text_width(right_area));
+        // the gutter: line number, a space, the sign and a space; inline, both line numbers
+        let gutter_width = match self.inline {
+            true => 2 * number_width + 4,
+            false => number_width + 3,
+        };
+        let text_width = |area: Rect| (area.width as usize).saturating_sub(gutter_width);
+        self.text_widths = match self.inline {
+            // a row has a single line: its height is that of either side
+            true => (text_width(left_area), text_width(left_area)),
+            false => (text_width(left_area), text_width(right_area)),
+        };
         self.height = body.height as usize;
         self.set_position(self.scroll, self.offset);
         let widths_known = self.text_widths.0 > 0 && self.text_widths.1 > 0;
@@ -936,7 +1107,10 @@ impl DiffView {
                 self.show_hunk(hunk);
             }
         }
-        let first_height = self.rows.get(self.scroll).map_or(1, |row| self.row_height(row));
+        let first_height = self
+            .rows
+            .get(self.scroll)
+            .map_or(1, |row| self.row_height(row));
         self.offset = self.offset.min(first_height - 1);
         self.hscroll = self.hscroll.min(self.max_hscroll());
         Layout {
@@ -972,7 +1146,7 @@ impl Component for DiffView {
     fn render(&mut self, area: Rect, surface: &mut Surface, cx: &mut Context) {
         let palette = Palette::new(&cx.editor.theme);
         surface.clear_with(area, palette.background);
-        if area.height < 3 || area.width < 10 {
+        if area.height < 4 || area.width < 10 {
             return;
         }
         if let Some((_, label)) = &self.loading {
@@ -992,22 +1166,54 @@ impl Component for DiffView {
             number_width,
         } = self.update_layout(area);
 
-        // header with the title of each side
+        // header: the title of each side, with the file name, and below it the path, which
+        // can be too long to leave room for the name
         surface.set_style(Rect::new(area.x, area.y, area.width, 1), palette.title);
-        surface.set_stringn(
-            area.x + 1,
-            area.y,
-            &self.left.title,
-            half.saturating_sub(1) as usize,
-            palette.title,
-        );
-        surface.set_stringn(
-            right_area.x + 1,
-            area.y,
-            &self.right.title,
-            right_area.width.saturating_sub(1) as usize,
-            palette.title,
-        );
+        surface.set_style(Rect::new(area.x, area.y + 1, area.width, 1), palette.status);
+        if self.inline {
+            let title = format!("{} → {}", self.left.title, self.right.title);
+            let (left, right) = (&self.left.location, &self.right.location);
+            let location = match (left.is_empty(), right.is_empty()) {
+                (true, _) => right.clone(),
+                (_, true) => left.clone(),
+                _ if left == right => left.clone(),
+                _ => format!("{left} → {right}"),
+            };
+            let width = area.width.saturating_sub(1) as usize;
+            surface.set_stringn(area.x + 1, area.y, &title, width, palette.title);
+            surface.set_stringn(area.x + 1, area.y + 1, &location, width, palette.status);
+        } else {
+            let left_width = half.saturating_sub(1) as usize;
+            let right_width = right_area.width.saturating_sub(1) as usize;
+            surface.set_stringn(
+                area.x + 1,
+                area.y,
+                &self.left.title,
+                left_width,
+                palette.title,
+            );
+            surface.set_stringn(
+                right_area.x + 1,
+                area.y,
+                &self.right.title,
+                right_width,
+                palette.title,
+            );
+            surface.set_stringn(
+                area.x + 1,
+                area.y + 1,
+                &self.left.location,
+                left_width,
+                palette.status,
+            );
+            surface.set_stringn(
+                right_area.x + 1,
+                area.y + 1,
+                &self.right.location,
+                right_width,
+                palette.status,
+            );
+        }
 
         let current_rows = self.current_rows();
         let mut y = body.y;
@@ -1019,53 +1225,92 @@ impl Component for DiffView {
             let skip = if i == 0 { self.offset } else { 0 };
             let height = (self.row_height(row) - skip).min((body.bottom() - y) as usize) as u16;
             let is_current = current_rows.contains(&(self.scroll + i));
-            self.render_cell(
-                surface,
-                left_area,
-                y,
-                skip,
-                height,
-                &self.left,
-                row.left,
-                row.kind,
-                &row.left_words,
-                true,
-                is_current,
-                number_width,
-                &palette,
-            );
-            self.render_cell(
-                surface,
-                right_area,
-                y,
-                skip,
-                height,
-                &self.right,
-                row.right,
-                row.kind,
-                &row.right_words,
-                false,
-                is_current,
-                number_width,
-                &palette,
-            );
+            let number = |line: Option<usize>| match line {
+                Some(line) => format!("{:>number_width$} ", line + 1),
+                None => " ".repeat(number_width + 1),
+            };
+            if self.inline {
+                // the text of the current version, unless the line was removed
+                let (side, line, words, is_left) = match row.right {
+                    Some(_) => (&self.right, row.right, &row.right_words, false),
+                    None => (&self.left, row.left, &row.left_words, true),
+                };
+                let gutter = format!("{}{}", number(row.left), number(row.right));
+                self.render_cell(
+                    surface, left_area, y, skip, height, side, line, &gutter, row.kind, words,
+                    is_left, is_current, &palette,
+                );
+            } else {
+                self.render_cell(
+                    surface,
+                    left_area,
+                    y,
+                    skip,
+                    height,
+                    &self.left,
+                    row.left,
+                    &number(row.left),
+                    row.kind,
+                    &row.left_words,
+                    true,
+                    is_current,
+                    &palette,
+                );
+                self.render_cell(
+                    surface,
+                    right_area,
+                    y,
+                    skip,
+                    height,
+                    &self.right,
+                    row.right,
+                    &number(row.right),
+                    row.kind,
+                    &row.right_words,
+                    false,
+                    is_current,
+                    &palette,
+                );
+            }
             y += height;
             visible += 1;
         }
         self.visible = visible.max(1);
-        for y in body.y..body.bottom() {
-            surface.set_stringn(separator_x, y, "│", 1, palette.separator);
+        if !self.inline {
+            for y in body.y..body.bottom() {
+                surface.set_stringn(separator_x, y, "│", 1, palette.separator);
+            }
         }
 
-        // footer with the position and the keys
+        // footer, like a statusline: the current hunk, and the layout
         let footer_y = area.bottom() - 1;
-        surface.set_style(Rect::new(area.x, footer_y, area.width, 1), palette.hint);
-        let footer = format!(
-            " hunk {}/{} · n/N or ]c/[c next/prev hunk · j/k scroll · h/l pan · w wrap · enter open at hunk · q close",
-            self.current + 1,
-            self.hunks.len(),
-        );
-        surface.set_stringn(area.x, footer_y, &footer, area.width as usize, palette.hint);
+        surface.set_style(Rect::new(area.x, footer_y, area.width, 1), palette.status);
+        let hunk = format!(" hunk {}/{}", self.current + 1, self.hunks.len());
+        surface.set_stringn(area.x, footer_y, &hunk, area.width as usize, palette.status);
+        let layout = match (self.inline, self.wrap) {
+            (true, true) => "inline · wrap ",
+            (true, false) => "inline ",
+            (false, true) => "side by side · wrap ",
+            (false, false) => "side by side ",
+        };
+        let width = layout.chars().count() as u16;
+        if hunk.len() as u16 + width < area.width {
+            let x = area.right() - width;
+            surface.set_stringn(x, footer_y, layout, width as usize, palette.status);
+        }
+
+        // the keys, in the editor's info box: all of them with `?`, those that follow `g` while
+        // it waits for the next key (unless `editor.auto-info` is off)
+        let info = if self.help {
+            Some(Info::new("Diff", HELP))
+        } else if self.pending == Some('g') && cx.editor.config().auto_info {
+            Some(Info::new("Goto", GOTO))
+        } else {
+            None
+        };
+        if let Some(mut info) = info {
+            info.render(area, surface, cx);
+        }
     }
 
     fn cursor(&self, _area: Rect, _editor: &Editor) -> (Option<helix_core::Position>, CursorKind) {
@@ -1127,6 +1372,7 @@ mod test {
     fn hunks_are_shown_by_screen_lines_when_wrapping() {
         let side = |text: &str| Side {
             title: String::new(),
+            location: String::new(),
             lines: line_ranges(text),
             highlights: vec![Vec::new(); line_ranges(text).len()],
             text: text.to_string(),
@@ -1189,6 +1435,7 @@ mod test {
     fn first_render_shows_the_current_hunk() {
         let side = |text: &str| Side {
             title: String::new(),
+            location: String::new(),
             lines: line_ranges(text),
             highlights: vec![Vec::new(); line_ranges(text).len()],
             text: text.to_string(),
@@ -1217,6 +1464,7 @@ mod test {
     fn wrapped_rows_take_several_lines() {
         let editor_less_side = |text: &str| Side {
             title: String::new(),
+            location: String::new(),
             lines: line_ranges(text),
             highlights: vec![Vec::new(); line_ranges(text).len()],
             text: text.to_string(),
@@ -1301,6 +1549,109 @@ mod test {
         let (rows, hunks) = build_rows("same\n", "same\n");
         assert_eq!(kinds(&rows), [(RowKind::Equal, Some(0), Some(0))]);
         assert!(hunks.is_empty());
+    }
+
+    #[test]
+    fn inline_lists_removed_then_added_lines() {
+        use RowKind::*;
+        let before = "a\nb\nc\nd\n";
+        let after = "a\nB\nC\nx\nd\n";
+        let (rows, hunks) = build_rows(before, after);
+        assert_eq!(hunks, [1]);
+        let (inline, inline_hunks) = inline_rows(&rows);
+        assert_eq!(
+            kinds(&inline),
+            [
+                (Equal, Some(0), Some(0)),
+                (Changed, Some(1), None),
+                (Changed, Some(2), None),
+                (Changed, None, Some(1)),
+                (Changed, None, Some(2)),
+                (Added, None, Some(3)),
+                (Equal, Some(3), Some(4)),
+            ]
+        );
+        assert_eq!(inline_hunks, [1]);
+        // the word highlights follow their line
+        assert_eq!(inline[1].left_words, rows[1].left_words);
+        assert_eq!(inline[3].right_words, rows[1].right_words);
+    }
+
+    #[test]
+    fn toggling_inline_keeps_the_position() {
+        let side = |text: &str| Side {
+            title: String::new(),
+            location: String::new(),
+            lines: line_ranges(text),
+            highlights: vec![Vec::new(); line_ranges(text).len()],
+            text: text.to_string(),
+        };
+        let filler = "x\n".repeat(20);
+        let before = format!("{filler}a\nb\n{filler}c\n{filler}");
+        let after = format!("{filler}A\nB\n{filler}C\n{filler}");
+        let mut view = DiffView::new(side(&before), side(&after), None, 4);
+        view.update_layout(Rect::new(0, 0, 80, 12));
+        view.jump_to_hunk(true);
+        assert_eq!(view.current, 1);
+        let top = view.rows[view.scroll].left;
+
+        view.handle_key(&KeyEvent {
+            code: KeyCode::Char('i'),
+            modifiers: KeyModifiers::NONE,
+        });
+        assert!(view.inline);
+        // the next diffs open inline, whatever the configuration
+        assert!(opens_inline(DiffLayout::SideBySide));
+        assert!(
+            DiffView::new(side("a\n"), side("b\n"), None, 4)
+                .with_inline(opens_inline(DiffLayout::SideBySide))
+                .inline
+        );
+        assert_eq!(view.rows[view.scroll].left, top);
+        assert_eq!(view.current, 1);
+        // two more rows above the second hunk: the first one has 2 changed lines
+        assert_eq!(view.hunks, [20, 44]);
+        view.update_layout(Rect::new(0, 0, 80, 12));
+        assert_eq!(view.text_widths, (80 - 8, 80 - 8));
+
+        view.toggle_inline();
+        assert!(!view.inline);
+        assert_eq!(view.rows[view.scroll].left, top);
+        assert_eq!(view.hunks, [20, 42]);
+    }
+
+    #[test]
+    fn help_is_hidden_by_the_next_key() {
+        let side = |text: &str| Side {
+            title: String::new(),
+            location: String::new(),
+            lines: line_ranges(text),
+            highlights: vec![Vec::new(); line_ranges(text).len()],
+            text: text.to_string(),
+        };
+        let text = "x\n".repeat(40);
+        let mut view = DiffView::new(side(&text), side(&format!("{text}y\n")), None, 4);
+        view.update_layout(Rect::new(0, 0, 80, 12));
+        let key = |code| KeyEvent {
+            code,
+            modifiers: KeyModifiers::NONE,
+        };
+        view.scroll_to(0);
+
+        view.handle_key(&key(KeyCode::Char('?')));
+        assert!(view.help);
+        // Esc only hides it: it doesn't close the view
+        assert!(matches!(
+            view.handle_key(&key(KeyCode::Esc)),
+            EventResult::Consumed(None)
+        ));
+        assert!(!view.help);
+
+        // another key hides it and does its job
+        view.handle_key(&key(KeyCode::Char('?')));
+        view.handle_key(&key(KeyCode::Char('j')));
+        assert!(!view.help);
+        assert_eq!(view.scroll, 1);
     }
 
     #[test]

@@ -299,6 +299,25 @@ impl Default for ExplorerConfig {
     }
 }
 
+/// How the git diff view lays out the two versions of a file (fork feature).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum DiffLayout {
+    /// The HEAD version on the left, the current one on the right.
+    #[default]
+    SideBySide,
+    /// A single column, with the removed lines of each hunk above the added ones.
+    Inline,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", default, deny_unknown_fields)]
+pub struct DiffViewConfig {
+    /// Layout a diff opens with, until `i` switches it for the rest of the session. Defaults to
+    /// `side-by-side`.
+    pub layout: DiffLayout,
+}
+
 fn serialize_alphabet<S>(alphabet: &[char], serializer: S) -> Result<S::Ok, S::Error>
 where
     S: Serializer,
@@ -402,6 +421,8 @@ pub struct Config {
     /// Side panel with a file tree, opened and closed with `space e`, focused with `space E` (fork
     /// feature).
     pub explorer: ExplorerConfig,
+    /// The git diff view, opened with `space =` (fork feature).
+    pub diff_view: DiffViewConfig,
     /// Configuration of the statusline elements
     pub statusline: StatusLineConfig,
     /// Shape for cursor in each mode
@@ -1240,6 +1261,7 @@ impl Default for Config {
             file_picker: FilePickerConfig::default(),
             file_explorer: FileExplorerConfig::default(),
             explorer: ExplorerConfig::default(),
+            diff_view: DiffViewConfig::default(),
             statusline: StatusLineConfig::default(),
             cursor_shape: CursorShapeConfig::default(),
             true_color: false,

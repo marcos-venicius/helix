@@ -10,12 +10,15 @@ use helix_view::Editor;
 
 use crate::compositor::Compositor;
 use crate::job::{self, Callback};
-use crate::ui::diff_view::{DiffView, OnOpen, Side, ID};
+use crate::ui::diff_view::{opens_inline, DiffView, OnOpen, Side, ID};
 use crate::ui::picker;
 
 /// One version of the file, read but not highlighted yet.
 struct SideInput {
+    /// Short title, with the file name.
     title: String,
+    /// Path shown below the title, empty when the side has no file.
+    location: String,
     text: String,
     /// Path used to pick the language.
     path: PathBuf,
@@ -38,8 +41,17 @@ static NEXT_TOKEN: AtomicU64 = AtomicU64::new(0);
 
 impl DiffInputs {
     /// Highlights both versions, in parallel, and aligns them.
-    fn build(self, loader: &Loader, theme: &Theme) -> DiffView {
-        let side = |input: SideInput| Side::new(input.title, input.text, &input.path, loader, theme);
+    fn build(self, loader: &Loader, theme: &Theme, inline: bool) -> DiffView {
+        let side = |input: SideInput| {
+            Side::new(
+                input.title,
+                input.location,
+                input.text,
+                &input.path,
+                loader,
+                theme,
+            )
+        };
         let (left, right) = std::thread::scope(|scope| {
             let left = scope.spawn(|| side(self.left));
             let right = side(self.right);
@@ -48,7 +60,9 @@ impl DiffInputs {
                 .unwrap_or_else(|panic| std::panic::resume_unwind(panic));
             (left, right)
         });
-        DiffView::new(left, right, self.path, self.tab_width).with_soft_wrap(self.wrap)
+        DiffView::new(left, right, self.path, self.tab_width)
+            .with_soft_wrap(self.wrap)
+            .with_inline(inline)
     }
 
     /// Shows a placeholder at once and computes the diff in the background: parsing a large
@@ -65,8 +79,10 @@ impl DiffInputs {
 
         let loader = editor.syn_loader.load_full();
         let theme = editor.theme.clone();
+        let inline = opens_inline(editor.config().diff_view.layout);
         tokio::task::spawn_blocking(move || {
-            let built = std::panic::catch_unwind(AssertUnwindSafe(|| self.build(&loader, &theme)));
+            let built =
+                std::panic::catch_unwind(AssertUnwindSafe(|| self.build(&loader, &theme, inline)));
             job::dispatch_blocking(move |editor, compositor| {
                 let waiting = |compositor: &mut Compositor| {
                     compositor
@@ -101,6 +117,14 @@ impl DiffInputs {
     }
 }
 
+/// The file name of `path`, to title a side of the diff: the whole path can be too long to show.
+fn file_name(path: &Path) -> String {
+    path.file_name().map_or_else(
+        || relative(path),
+        |name| name.to_string_lossy().into_owned(),
+    )
+}
+
 fn relative(path: &Path) -> String {
     helix_stdx::path::get_relative_path(path)
         .display()
@@ -117,9 +141,10 @@ fn head_inputs(editor: &Editor, base_path: &Path, path: &Path) -> anyhow::Result
         .is_trusted();
     let base = editor.diff_providers.get_diff_base(base_path, trust_full);
     let left_title = match &base {
-        Some(_) => format!("HEAD: {}", relative(base_path)),
+        Some(_) => format!("HEAD: {}", file_name(base_path)),
         None => "HEAD: (new file)".to_string(),
     };
+    let left_location = base.as_ref().map_or(String::new(), |_| relative(base_path));
     let base = String::from_utf8(base.unwrap_or_default())
         .map_err(|_| anyhow::anyhow!("{} is a binary file", relative(base_path)))?;
 
@@ -129,7 +154,7 @@ fn head_inputs(editor: &Editor, base_path: &Path, path: &Path) -> anyhow::Result
             let modified = if doc.is_modified() { " [modified]" } else { "" };
             (
                 doc.text().to_string(),
-                format!("Buffer: {}{modified}", relative(path)),
+                format!("Buffer: {}{modified}", file_name(path)),
                 doc.tab_width(),
                 true,
             )
@@ -138,13 +163,13 @@ fn head_inputs(editor: &Editor, base_path: &Path, path: &Path) -> anyhow::Result
             Ok(bytes) => (
                 String::from_utf8(bytes)
                     .map_err(|_| anyhow::anyhow!("{} is a binary file", relative(path)))?,
-                format!("Working tree: {}", relative(path)),
+                format!("Working tree: {}", file_name(path)),
                 4,
                 true,
             ),
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => (
                 String::new(),
-                format!("Working tree: {} (deleted)", relative(path)),
+                format!("Working tree: {} (deleted)", file_name(path)),
                 4,
                 false,
             ),
@@ -155,11 +180,13 @@ fn head_inputs(editor: &Editor, base_path: &Path, path: &Path) -> anyhow::Result
     Ok(DiffInputs {
         left: SideInput {
             title: left_title,
+            location: left_location,
             text: base,
             path: base_path.to_path_buf(),
         },
         right: SideInput {
             title: right_title,
+            location: relative(path),
             text: current,
             path: path.to_path_buf(),
         },
@@ -240,15 +267,19 @@ pub(crate) fn open_commit(
 
     let (base_path, path) = paths_of(change);
     let short = &commit.short_id;
-    let (base, left_title) = match read(&format!("{}^", commit.id), &base_path)? {
-        Some(text) => (text, format!("{short}^: {}", relative(&base_path))),
-        None => (String::new(), format!("{short}^: (new file)")),
+    let (base, left_title, left_location) = match read(&format!("{}^", commit.id), &base_path)? {
+        Some(text) => (
+            text,
+            format!("{short}^: {}", file_name(&base_path)),
+            relative(&base_path),
+        ),
+        None => (String::new(), format!("{short}^: (new file)"), String::new()),
     };
     let (current, right_title) = match read(&commit.id, &path)? {
-        Some(text) => (text, format!("{short}: {}", relative(&path))),
+        Some(text) => (text, format!("{short}: {}", file_name(&path))),
         None => (
             String::new(),
-            format!("{short}: {} (deleted)", relative(&path)),
+            format!("{short}: {} (deleted)", file_name(&path)),
         ),
     };
     let tab_width = editor
@@ -258,11 +289,13 @@ pub(crate) fn open_commit(
     let inputs = DiffInputs {
         left: SideInput {
             title: left_title,
+            location: left_location,
             text: base,
             path: base_path,
         },
         right: SideInput {
             title: right_title,
+            location: relative(&path),
             text: current,
             path: path.clone(),
         },

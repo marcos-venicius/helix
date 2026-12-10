@@ -12,13 +12,14 @@ code lives:
 | Feature | Code |
 | --- | --- |
 | Claude Code popup | `helix-term/src/ui/claude.rs`, `helix-term/src/commands/claude.rs` |
-| Side by side git diff | `helix-term/src/ui/diff_view.rs`, `helix-term/src/commands/diff_view.rs` |
+| Side by side git diff | `helix-term/src/ui/diff_view.rs`, `helix-term/src/commands/diff_view.rs`, `DiffViewConfig` in `helix-view/src/editor.rs` |
 | Git commit log | `helix-term/src/commands/git_log.rs`, `open_commit` in `helix-term/src/commands/diff_view.rs`, `for_each_commit` / `commit_changes` / `file_at_commit` in `helix-vcs/src/git.rs` and `helix-vcs/src/lib.rs`, `CommitInfo` in `helix-vcs/src/commit.rs` |
 | Staged files in the changed files picker | `status()` and its helpers in `helix-vcs/src/git.rs`, `FileChange::Added` in `helix-vcs/src/status.rs` |
 | File explorer side panel | `helix-term/src/ui/explorer.rs` and `helix-term/src/ui/explorer/` (icons, git ignore rules, git status markers); `changed_files` in `helix-vcs/src/lib.rs`; hooks in `EditorView` (`helix-term/src/ui/editor.rs`), `ExplorerConfig` in `helix-view/src/editor.rs`; benchmarks in `helix-term/benches/explorer.rs` |
 | Markdown table formatting | `helix-term/src/commands/markdown_table.rs` |
 | Binary files are not opened | `helix-view/src/binary.rs`; the check in `Editor::open` (`helix-view/src/editor.rs`), `DocumentOpenError::BinaryFile` in `helix-view/src/document.rs`, the startup file loop in `helix-term/src/application.rs` |
 | Blacksite theme | `runtime/themes/blacksite.toml` |
+| Sereno themes | `runtime/themes/sereno_light.toml`, `runtime/themes/sereno_dark.toml` |
 
 ## Branches
 
@@ -47,7 +48,9 @@ Remotes:
   and the code table in [Fork features](#fork-features). A new feature, or a change to its main
   keys, also updates its card in [site/index.html](site/index.html). A small difference that has no
   screenshot (a behaviour change, a theme) gets a short text entry in the page's "Smaller changes"
-  section instead of a card.
+  section instead of a card. A new or changed config option also updates the page's
+  "Configuration" section (option, default, what it does) and the `### Configuration` block of its
+  feature in FORK.md.
 - Anything that makes the fork differ from the [official Helix docs](https://docs.helix-editor.com/)
   (a default key that does something else, a new key, command or option, a behaviour change) also
   updates the "Differences from the official docs" section of [site/index.html](site/index.html),
@@ -60,21 +63,24 @@ Remotes:
 (`https://marcos-venicius.github.io/helix/`) by `.github/workflows/fork-site.yml` on pushes to
 `marcos` that touch `site/`. The Pages source is "GitHub Actions": upstream's `gh-pages.yml` still
 pushes the Helix book to the `gh-pages` branch on `master`, but that branch isn't served. The page
-is a single HTML file with no build step, styled with the editor's `github_light` (light) and
-`blacksite` (dark) palettes and JetBrains Mono from Google Fonts. It follows the system color scheme,
+is a single HTML file with no build step, styled with the editor's `sereno_light` (light) and
+`sereno_dark` (dark) palettes and JetBrains Mono from Google Fonts. It follows the system color scheme,
 and a button in the header cycles system, light and dark (saved in `localStorage`, applied by an
 inline script in the `<head>` so the page doesn't flash). It summarizes the features and links to
 FORK.md for the details. The features with screenshots are cards in "What the fork adds"; above
 them, "Smaller changes" lists the differences without a screenshot, as short text entries, and
 above that, "Differences from the official docs" has two tables: what works differently from what
-the official docs say, and the keys, commands and options they don't mention. Its
+the official docs say, and the keys, commands and options they don't mention. Below the cards,
+"Configuration" lists every option the fork adds to `config.toml` (`[editor.explorer]`,
+`[editor.diff-view]`), with its default; a new or changed option updates it too. Its
 "Read this first" section says what the fork is (a personal build,
 no stability or release guarantees, AI-assisted). Each feature has two screenshots in `site/screenshots/`,
-`<name>-light.webp` (`github_light`) and `<name>-dark.webp` (`blacksite`), WebP 1600x1020, and the
+`<name>-light.webp` (`sereno_light`) and `<name>-dark.webp` (`sereno_dark`), WebP 1600x1020, and the
 page shows the pair matching its theme. They are `hx` in a 130x34 tmux pane (with `mouse` and
 `focus-events` on, so Claude Code shows no tmux hints), the pane's `capture-pane -e` output turned
 into HTML (JetBrainsMono Nerd Font Mono 20px, 28px rows, a window bar on top; the 16 ANSI colors
-taken from the Alacritty palettes of the same themes) and photographed with headless Chrome. Scenes
+taken from the Alacritty palettes of the same themes, in the config-manager dotfiles under
+`configs/theme/light` and `configs/theme/dark`; no font ligatures) and photographed with headless Chrome. Scenes
 that need git state (explorer markers, changed files) run in a scratch clone named `helix` on a
 `marcos` branch. When a feature's look changes, retake both of its screenshots the same way.
 
@@ -82,7 +88,8 @@ Link previews and SEO live in the `<head>` of `site/index.html`: description, ca
 Graph and Twitter Card tags and JSON-LD. They use absolute URLs under
 `https://marcos-venicius.github.io/helix/`, so update them if the address changes. `site/og.jpg`
 (1200x630, under 300 KB so WhatsApp shows it) is the preview image: logo, title, tagline, the feature
-names and part of the commit diff screenshot, rendered from HTML with headless Chrome. When a
+names and part of the commit diff screenshot (`sereno_dark`), rendered from HTML with headless Chrome.
+`site/apple-touch-icon.png` (180x180) is the logo in the same colors. When a
 feature is added or renamed, update the description in the tags and re-render the image.
 
 ## Syncing with upstream
