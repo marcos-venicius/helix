@@ -103,6 +103,7 @@ Inside the diff:
 | Keys | Action |
 | --- | --- |
 | `n` / `N` | Next / previous hunk |
+| `]f` / `[f` | Next / previous file of the picker the diff was opened from (changed files or a commit's files), in its order and filter. Stops at the first and last file, without wrapping around. Closing the diff goes back to the picker on that file |
 | `j` / `k`, `C-d` / `C-u`, `C-f` / `C-b`, `PageDown` / `PageUp`, mouse wheel | Scroll |
 | `gg` / `ge`, `G` | Top / bottom |
 | `h` / `l`, `0` | Scroll horizontally, back to the start of the line |
@@ -114,9 +115,16 @@ Inside the diff:
 | `q`, `Esc` | Close |
 
 The footer, like a statusline, shows the current hunk (e.g. `hunk 2/5`), whose line numbers are
-bold, and the layout (`side by side` or `inline`, with `· wrap` when long lines wrap). The keys
-aren't listed on screen: `?` shows them in the editor's info box, and `g` shows the keys that can
-follow it, like the `g` of the editor (unless `editor.auto-info` is off).
+bold, and the layout (`side by side` or `inline`, with `· wrap` when long lines wrap). Between
+them it shows the editor's messages, which the diff would otherwise cover, until the next key. The keys
+aren't listed on screen: `?` shows them in the editor's info box, and `g`, `]` and `[` show the
+keys that can follow them, like in the editor (unless `editor.auto-info` is off).
+
+`]f` and `[f` are for reviewing a change file by file: open the first file's diff with `C-g` in
+`space g` (or `Enter` in a commit's files), then step through the others without going back to the
+picker. They also work while a diff is still being computed, to skip a file quickly. A file that
+can't be shown (binary, no changes) leaves the current diff on screen with a message; the next step
+goes on from it.
 
 New files (untracked or staged) only have a right side, and deleted files only have a left side.
 Renamed files are compared with their old path in HEAD.
@@ -146,6 +154,7 @@ layout = "side-by-side" # how a diff opens: "side-by-side" or "inline"
 ### Limitations
 
 - Binary files can't be shown.
+- `]f` / `[f` only work in a diff opened from a picker: the diff of `space =` has no list of files.
 - Lines wrap at the last column, not at word boundaries, and without the `wrap-indicator`.
 - A line ending change (CRLF ↔ LF) marks every line as changed.
 - The background tints need a theme with true colors. With other themes, only the changed words are
@@ -156,6 +165,7 @@ layout = "side-by-side" # how a diff opens: "side-by-side" or "inline"
 - Search inside the diff.
 - Fold long runs of unchanged lines.
 - Stage or revert a hunk from the diff.
+- Show the file's position in the list (e.g. `file 3/12`) in the footer.
 
 ## Git commit log
 
@@ -174,6 +184,7 @@ commit's parent on the left, in the commit on the right.
 | `Enter`, `C-g` in the files picker | Open the diff of the file, on top of the files picker. |
 | `C-s` / `C-v` in the files picker | Open the file as it is now in a split, closing both pickers. |
 | `q`, `Esc` in the diff | Back to the files picker. |
+| `]f` / `[f` in the diff | Diff of the next / previous file of the commit. |
 | `Esc` in the files picker | Back to the commit picker. |
 | `Enter` in the diff | Open the file as it is now, at the current hunk, closing both pickers. |
 

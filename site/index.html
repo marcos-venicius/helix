@@ -430,6 +430,7 @@
             <tr><td><kbd>space</kbd> <kbd>I</kbd></td><td>Picks a Claude Code session.</td></tr>
             <tr><td><kbd>space</kbd> <kbd>=</kbd></td><td>Git diff of the current file, side by side or inline.</td></tr>
             <tr><td><kbd>C-g</kbd> in the <kbd>space</kbd> <kbd>g</kbd> picker</td><td>Git diff of the selected file, on top of the picker. Closing the diff goes back to the picker.</td></tr>
+            <tr><td><kbd>]f</kbd> / <kbd>[f</kbd> in the git diff</td><td>Diff of the next / previous file of the picker it was opened from, without wrapping around. For reviewing a change file by file.</td></tr>
             <tr><td><kbd>space</kbd> <kbd>l</kbd>, <code>:git-log</code></td><td>Git commit log.</td></tr>
             <tr><td><kbd>space</kbd> <kbd>t</kbd>, <code>:format-table</code></td><td>Formats the Markdown tables in the selections.</td></tr>
             <tr><td><code>[editor.diff-view]</code></td><td>Whether the git diff opens side by side (the default) or inline. <a href="#config">All the options</a>.</td></tr>
@@ -507,6 +508,7 @@
             <div><span class="k"><kbd>space</kbd> <kbd>=</kbd></span><span class="d">diff of the current file</span></div>
             <div><span class="k"><kbd>C-g</kbd></span><span class="d">diff of the selected file in <kbd>space</kbd> <kbd>g</kbd></span></div>
             <div><span class="k"><kbd>n</kbd> <kbd>N</kbd></span><span class="d">next / previous hunk</span></div>
+            <div><span class="k"><kbd>]f</kbd> <kbd>[f</kbd></span><span class="d">next / previous file</span></div>
             <div><span class="k"><kbd>i</kbd></span><span class="d">side by side / inline</span></div>
           </div>
           <a class="shot light" href="screenshots/commit-diff-light.webp"><img src="screenshots/commit-diff-light.webp" width="1600" height="1020" loading="lazy" alt="Side by side diff of a Rust file: removed lines on the left, added lines on the right, changed words highlighted"></a>

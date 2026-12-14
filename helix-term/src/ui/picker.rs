@@ -500,6 +500,18 @@ impl<T: 'static + Send + Sync, D: 'static + Send + Sync> Picker<T, D> {
         }
     }
 
+    /// Move the cursor to the next (`Forward`) or previous (`Backward`) entry, without wrapping
+    /// around. Returns whether it moved.
+    pub fn step(&mut self, direction: Direction) -> bool {
+        let len = self.matcher.snapshot().matched_item_count();
+        self.cursor = match direction {
+            Direction::Forward if self.cursor.saturating_add(1) < len => self.cursor + 1,
+            Direction::Backward if self.cursor > 0 && len > 0 => (self.cursor - 1).min(len - 1),
+            _ => return false,
+        };
+        true
+    }
+
     /// Move the cursor down by exactly one page. After the last page comes the first page.
     pub fn page_up(&mut self) {
         self.move_by(self.completion_height as u32, Direction::Backward);

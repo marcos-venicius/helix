@@ -1,7 +1,9 @@
 use std::panic::AssertUnwindSafe;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
 
+use helix_core::movement::Direction;
 use helix_core::syntax::Loader;
 use helix_view::Theme;
 
@@ -10,8 +12,11 @@ use helix_view::Editor;
 
 use crate::compositor::Compositor;
 use crate::job::{self, Callback};
-use crate::ui::diff_view::{opens_inline, DiffView, OnOpen, Side, ID};
-use crate::ui::picker;
+use crate::ui::diff_view::{opens_inline, DiffView, Navigate, OnOpen, Side, ID};
+use crate::ui::overlay::Overlay;
+use crate::ui::{picker, Picker};
+
+use super::FileChangeData;
 
 /// One version of the file, read but not highlighted yet.
 struct SideInput {
@@ -67,15 +72,24 @@ impl DiffInputs {
 
     /// Shows a placeholder at once and computes the diff in the background: parsing a large
     /// file for syntax highlighting takes long enough to freeze the editor. The diff replaces
-    /// the placeholder, unless it was closed in the meantime.
-    fn show(self, editor: &mut Editor, compositor: &mut Compositor, on_open: Option<OnOpen>) {
+    /// the placeholder, unless it was closed in the meantime. Replaces the diff shown, if any.
+    fn show(
+        self,
+        editor: &mut Editor,
+        compositor: &mut Compositor,
+        on_open: Option<OnOpen>,
+        navigate: Option<Navigate>,
+    ) {
         if self.left.text == self.right.text {
             editor.set_status(format!("No changes in {}", self.label));
             return;
         }
         let token = NEXT_TOKEN.fetch_add(1, Ordering::Relaxed);
         let label = self.label.clone();
-        compositor.push(Box::new(DiffView::loading(token, label.clone())));
+        compositor.remove(ID);
+        compositor.push(Box::new(
+            DiffView::loading(token, label.clone()).with_navigate(navigate.clone()),
+        ));
 
         let loader = editor.syn_loader.load_full();
         let theme = editor.theme.clone();
@@ -109,6 +123,7 @@ impl DiffInputs {
                     Some(on_open) => view.with_on_open(on_open),
                     None => view,
                 };
+                let view = view.with_navigate(navigate);
                 if let Some(placeholder) = compositor.find_id::<DiffView>(ID) {
                     *placeholder = view;
                 }
@@ -205,22 +220,58 @@ pub(crate) fn paths_of(change: &FileChange) -> (PathBuf, PathBuf) {
     }
 }
 
-/// Opens the diff for an entry of the changed files picker, on top of the picker. Opening the
-/// file from the diff closes the picker too.
-pub(crate) fn open_from_picker(cx: &mut crate::compositor::Context, change: &FileChange) {
+/// Moves the files picker below the diff to the next or previous file, without wrapping around,
+/// and opens the diff of that file with `open`, in place of the one shown. Files that can't be
+/// shown (binary, unchanged) leave the diff as it is, with a message: the next step goes on from
+/// them.
+fn step_picker(
+    editor: &mut Editor,
+    compositor: &mut Compositor,
+    direction: Direction,
+    open: impl FnOnce(&mut Editor, &mut Compositor, &FileChange),
+) {
+    let Some(overlay) = compositor.find::<Overlay<Picker<FileChange, FileChangeData>>>() else {
+        editor.set_error("The files picker was closed");
+        return;
+    };
+    let picker = &mut overlay.content;
+    if !picker.step(direction) {
+        editor.set_status(match direction {
+            Direction::Forward => "Already at the last file",
+            Direction::Backward => "Already at the first file",
+        });
+        return;
+    }
+    if let Some(change) = picker.selection().cloned() {
+        open(editor, compositor, &change);
+    }
+}
+
+/// Shows the diff of `change`, an entry of the changed files picker, on top of the picker.
+/// Opening the file from the diff closes the picker too; `]f` and `[f` step through its files.
+fn open_change(editor: &mut Editor, compositor: &mut Compositor, change: &FileChange) {
     let (base_path, path) = paths_of(change);
+    match head_inputs(editor, &base_path, &path) {
+        Ok(inputs) => inputs.show(
+            editor,
+            compositor,
+            Some(Box::new(|compositor: &mut Compositor| {
+                compositor.remove(picker::ID);
+            })),
+            Some(Arc::new(|editor, compositor, direction| {
+                step_picker(editor, compositor, direction, open_change)
+            })),
+        ),
+        Err(err) => editor.set_error(err.to_string()),
+    }
+}
+
+/// Opens the diff for an entry of the changed files picker, on top of the picker.
+pub(crate) fn open_from_picker(cx: &mut crate::compositor::Context, change: &FileChange) {
+    let change = change.clone();
     cx.jobs.callback(async move {
         let call = move |editor: &mut Editor, compositor: &mut Compositor| {
-            match head_inputs(editor, &base_path, &path) {
-                Ok(inputs) => inputs.show(
-                    editor,
-                    compositor,
-                    Some(Box::new(|compositor: &mut Compositor| {
-                        compositor.remove(picker::ID);
-                    })),
-                ),
-                Err(err) => editor.set_error(err.to_string()),
-            }
+            open_change(editor, compositor, &change)
         };
         Ok(Callback::EditorCompositor(Box::new(call)))
     });
@@ -233,13 +284,14 @@ pub(crate) fn open_current(editor: &mut Editor, compositor: &mut Compositor) {
         return;
     };
     match head_inputs(editor, &path, &path) {
-        Ok(inputs) => inputs.show(editor, compositor, None),
+        Ok(inputs) => inputs.show(editor, compositor, None, None),
         Err(err) => editor.set_error(err.to_string()),
     }
 }
 
 /// Opens the diff of `change` in `commit` against the commit's first parent, on top of the
-/// commit pickers. Opening the file from the diff closes those pickers too.
+/// commit pickers. Opening the file from the diff closes those pickers too; `]f` and `[f` step
+/// through the files of the commit.
 pub(crate) fn open_commit(
     editor: &mut Editor,
     compositor: &mut Compositor,
@@ -273,7 +325,11 @@ pub(crate) fn open_commit(
             format!("{short}^: {}", file_name(&base_path)),
             relative(&base_path),
         ),
-        None => (String::new(), format!("{short}^: (new file)"), String::new()),
+        None => (
+            String::new(),
+            format!("{short}^: (new file)"),
+            String::new(),
+        ),
     };
     let (current, right_title) = match read(&commit.id, &path)? {
         Some(text) => (text, format!("{short}: {}", file_name(&path))),
@@ -304,6 +360,19 @@ pub(crate) fn open_commit(
         wrap: soft_wrap(editor, &path),
         label: relative(&path),
     };
+    let (cwd, commit) = (cwd.to_path_buf(), commit.clone());
+    let navigate: Navigate = Arc::new(move |editor, compositor, direction| {
+        step_picker(
+            editor,
+            compositor,
+            direction,
+            |editor, compositor, change| {
+                if let Err(err) = open_commit(editor, compositor, &cwd, &commit, change) {
+                    editor.set_error(err.to_string());
+                }
+            },
+        )
+    });
     inputs.show(
         editor,
         compositor,
@@ -312,6 +381,7 @@ pub(crate) fn open_commit(
             compositor.remove(picker::ID);
             compositor.remove(picker::ID);
         })),
+        Some(navigate),
     );
     Ok(())
 }
@@ -326,7 +396,14 @@ fn soft_wrap(editor: &Editor, path: &Path) -> bool {
     let loader = editor.syn_loader.load();
     loader
         .language_for_filename(path)
-        .and_then(|language| loader.language(language).config().soft_wrap.as_ref()?.enable)
+        .and_then(|language| {
+            loader
+                .language(language)
+                .config()
+                .soft_wrap
+                .as_ref()?
+                .enable
+        })
         .or(editor.config().soft_wrap.enable)
         .unwrap_or(false)
 }

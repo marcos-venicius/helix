@@ -5,7 +5,10 @@
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::Arc;
 
+use helix_core::diagnostic::Severity;
+use helix_core::movement::Direction;
 use helix_core::syntax::{self, HighlightEvent};
 use helix_core::unicode::width::UnicodeWidthChar;
 use helix_core::{RopeSlice, Selection, Syntax};
@@ -28,6 +31,7 @@ const HUNK_CONTEXT: usize = 3;
 /// The keys of the view, shown by `?`.
 const HELP: &[(&str, &str)] = &[
     ("n / N", "Next / previous hunk"),
+    ("]f / [f", "Next / previous file"),
     ("j / k", "Scroll down / up"),
     ("C-d / C-u", "Scroll half a page down / up"),
     ("C-f / C-b", "Scroll a page down / up"),
@@ -48,6 +52,10 @@ const GOTO: &[(&str, &str)] = &[
     ("h", "Start of the lines"),
     ("l", "End of the longest line"),
 ];
+
+/// The keys that can follow `]` and `[`.
+const NEXT: &[(&str, &str)] = &[("f", "Next file")];
+const PREVIOUS: &[(&str, &str)] = &[("f", "Previous file")];
 
 /// Word highlights are dropped when more than this fraction of a line pair changed: at that
 /// point the whole line is different and highlighting every word is just noise.
@@ -465,6 +473,10 @@ pub fn opens_inline(configured: DiffLayout) -> bool {
 
 pub type OnOpen = Box<dyn FnOnce(&mut Compositor) + Send>;
 
+/// Opens the diff of the next or previous file of the list the view was opened from (`]f`,
+/// `[f`), in its place.
+pub type Navigate = Arc<dyn Fn(&mut Editor, &mut Compositor, Direction) + Send + Sync>;
+
 pub struct DiffView {
     left: Side,
     right: Side,
@@ -480,6 +492,8 @@ pub struct DiffView {
     path: Option<PathBuf>,
     /// Run when Enter opens the file, to close what the view was opened from.
     on_open: Option<OnOpen>,
+    /// Steps to the other files of the list the view was opened from, if any.
+    navigate: Option<Navigate>,
     tab_width: usize,
     /// Long lines wrap instead of scrolling sideways, like `editor.soft-wrap`.
     wrap: bool,
@@ -536,6 +550,7 @@ impl DiffView {
             inline: false,
             path,
             on_open: None,
+            navigate: None,
             tab_width,
             wrap: false,
             text_widths: (0, 0),
@@ -579,6 +594,12 @@ impl DiffView {
         on_open: impl FnOnce(&mut Compositor) + Send + 'static,
     ) -> DiffView {
         self.on_open = Some(Box::new(on_open));
+        self
+    }
+
+    /// Lets `]f` and `[f` step to the other files of the list the view was opened from.
+    pub fn with_navigate(mut self, navigate: Option<Navigate>) -> DiffView {
+        self.navigate = navigate;
         self
     }
 
@@ -652,7 +673,13 @@ impl DiffView {
         }
         let height = |side: &Side, line: Option<usize>, width: usize| {
             line.map_or(1, |line| {
-                layout(side.line(line), self.tab_width, Some(width), |_, _, _, _, _| true).0
+                layout(
+                    side.line(line),
+                    self.tab_width,
+                    Some(width),
+                    |_, _, _, _, _| true,
+                )
+                .0
             })
         };
         height(&self.left, row.left, left_width).max(height(&self.right, row.right, right_width))
@@ -756,10 +783,15 @@ impl DiffView {
         let line_of = |side: &Side, line: Option<usize>, words: &[Range<usize>], width: usize| {
             let (line, start) = (line?, words.first()?.start);
             let mut found = 0;
-            layout(side.line(line), self.tab_width, Some(width), |byte, _, _, row, _| {
-                found = row;
-                byte < start
-            });
+            layout(
+                side.line(line),
+                self.tab_width,
+                Some(width),
+                |byte, _, _, row, _| {
+                    found = row;
+                    byte < start
+                },
+            );
             Some(found)
         };
         let left = line_of(&self.left, row.left, &row.left_words, left_width);
@@ -817,24 +849,58 @@ impl DiffView {
         })))
     }
 
+    /// Opens the diff of the next or previous file in place of this one, if the view was opened
+    /// from a list of files.
+    fn step_file(&self, direction: Direction) -> EventResult {
+        let Some(navigate) = self.navigate.clone() else {
+            return EventResult::Consumed(Some(Box::new(|_: &mut Compositor, cx| {
+                cx.editor.set_status(
+                    "No other files: open the diff from a files picker to step through them",
+                );
+            })));
+        };
+        EventResult::Consumed(Some(Box::new(move |compositor: &mut Compositor, cx| {
+            navigate(cx.editor, compositor, direction)
+        })))
+    }
+
+    /// Handles the key after `]` or `[`.
+    fn bracket_key(&self, prefix: char, key: &KeyEvent) -> EventResult {
+        match (prefix, key.code) {
+            (']', KeyCode::Char('f')) => self.step_file(Direction::Forward),
+            ('[', KeyCode::Char('f')) => self.step_file(Direction::Backward),
+            _ => EventResult::Consumed(None),
+        }
+    }
+
     fn handle_key(&mut self, key: &KeyEvent) -> EventResult {
         if self.loading.is_some() {
+            // stepping through the files works while one loads, to skip it quickly
+            if let Some(prefix) = self.pending.take() {
+                return self.bracket_key(prefix, key);
+            }
             let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
             return match key.code {
                 KeyCode::Char('q') | KeyCode::Esc => Self::close(),
                 KeyCode::Char('c') if ctrl => Self::close(),
+                KeyCode::Char(c @ (']' | '[')) => {
+                    self.pending = Some(c);
+                    EventResult::Consumed(None)
+                }
                 _ => EventResult::Consumed(None),
             };
         }
         // any key hides the list of keys: `?` and Esc only that, the others do their job too
-        if std::mem::take(&mut self.help) && matches!(key.code, KeyCode::Char('?') | KeyCode::Esc)
-        {
+        if std::mem::take(&mut self.help) && matches!(key.code, KeyCode::Char('?') | KeyCode::Esc) {
             return EventResult::Consumed(None);
         }
         let half_page = (self.height / 2).max(1) as isize;
         let page = self.height.max(1) as isize;
 
         if let Some(prefix) = self.pending.take() {
+            if matches!(prefix, ']' | '[') {
+                return self.bracket_key(prefix, key);
+            }
             match (prefix, key.code) {
                 ('g', KeyCode::Char('g')) => self.scroll_to(0),
                 ('g', KeyCode::Char('e')) => self.scroll_to(usize::MAX),
@@ -863,6 +929,7 @@ impl DiffView {
             KeyCode::Char('n') => self.jump_to_hunk(true),
             KeyCode::Char('N') => self.jump_to_hunk(false),
             KeyCode::Char('g') => self.pending = Some('g'),
+            KeyCode::Char(c @ (']' | '[')) => self.pending = Some(c),
             KeyCode::Char('?') => self.help = true,
             KeyCode::Char('h') | KeyCode::Left => self.hscroll = self.hscroll.saturating_sub(4),
             KeyCode::Char('l') | KeyCode::Right => {
@@ -1125,9 +1192,14 @@ impl DiffView {
 }
 
 impl Component for DiffView {
-    fn handle_event(&mut self, event: &Event, _cx: &mut Context) -> EventResult {
+    fn handle_event(&mut self, event: &Event, cx: &mut Context) -> EventResult {
         match event {
-            Event::Key(key) => self.handle_key(key),
+            Event::Key(key) => {
+                // the footer shows the editor's message until the next key, as the statusline
+                // it covers would
+                cx.editor.clear_status();
+                self.handle_key(key)
+            }
             Event::Mouse(mouse) => {
                 match mouse.kind {
                     MouseEventKind::ScrollDown => self.scroll_by(3),
@@ -1297,14 +1369,31 @@ impl Component for DiffView {
         if hunk.len() as u16 + width < area.width {
             let x = area.right() - width;
             surface.set_stringn(x, footer_y, layout, width as usize, palette.status);
+            // the editor's message (`]f` at the last file, a file that can't be shown...),
+            // between them
+            if let Some((message, severity)) = cx.editor.get_status() {
+                let style = match severity {
+                    Severity::Error => palette.status.patch(cx.editor.theme.get("error")),
+                    Severity::Warning => palette.status.patch(cx.editor.theme.get("warning")),
+                    _ => palette.status,
+                };
+                let start = area.x + hunk.len() as u16 + 2;
+                let room = x.saturating_sub(start + 1) as usize;
+                surface.set_stringn(start, footer_y, message, room, style);
+            }
         }
 
         // the keys, in the editor's info box: all of them with `?`, those that follow `g` while
         // it waits for the next key (unless `editor.auto-info` is off)
         let info = if self.help {
             Some(Info::new("Diff", HELP))
-        } else if self.pending == Some('g') && cx.editor.config().auto_info {
-            Some(Info::new("Goto", GOTO))
+        } else if cx.editor.config().auto_info {
+            match self.pending {
+                Some('g') => Some(Info::new("Goto", GOTO)),
+                Some(']') => Some(Info::new("Next", NEXT)),
+                Some('[') => Some(Info::new("Previous", PREVIOUS)),
+                _ => None,
+            }
         } else {
             None
         };
@@ -1350,11 +1439,7 @@ mod test {
         // A wide character that doesn't fit goes to the next line whole.
         assert_eq!(
             positions("ab日", Some(3)),
-            [
-                ("a".into(), 0, 0),
-                ("b".into(), 0, 1),
-                ("日".into(), 1, 0)
-            ]
+            [("a".into(), 0, 0), ("b".into(), 0, 1), ("日".into(), 1, 0)]
         );
         // Tabs reach the next tab stop, and start over after a wrap.
         assert_eq!(
@@ -1432,6 +1517,45 @@ mod test {
     }
 
     #[test]
+    fn brackets_step_through_files() {
+        let key = |c| KeyEvent {
+            code: KeyCode::Char(c),
+            modifiers: KeyModifiers::NONE,
+        };
+        let side = |text: &str| Side {
+            title: String::new(),
+            location: String::new(),
+            text: text.into(),
+            lines: line_ranges(text),
+            highlights: Vec::new(),
+        };
+        let mut view = DiffView::new(side("a\n"), side("b\n"), None, 4);
+        let mut placeholder = DiffView::loading(1, "a.rs".into());
+        for view in [&mut view, &mut placeholder] {
+            for (prefix, next) in [(']', 'f'), ('[', 'f')] {
+                assert!(matches!(
+                    view.handle_key(&key(prefix)),
+                    EventResult::Consumed(None)
+                ));
+                assert_eq!(view.pending, Some(prefix));
+                // the callback opens the other file, or says there is none
+                assert!(matches!(
+                    view.handle_key(&key(next)),
+                    EventResult::Consumed(Some(_))
+                ));
+                assert_eq!(view.pending, None);
+            }
+            // any other key after a bracket does nothing
+            view.handle_key(&key(']'));
+            assert!(matches!(
+                view.handle_key(&key('x')),
+                EventResult::Consumed(None)
+            ));
+            assert_eq!(view.pending, None);
+        }
+    }
+
+    #[test]
     fn first_render_shows_the_current_hunk() {
         let side = |text: &str| Side {
             title: String::new(),
@@ -1471,13 +1595,8 @@ mod test {
         };
         let before = "short\nshort\nshort\n";
         let after = "short\na much longer line\nshort\n";
-        let mut view = DiffView::new(
-            editor_less_side(before),
-            editor_less_side(after),
-            None,
-            4,
-        )
-        .with_soft_wrap(true);
+        let mut view = DiffView::new(editor_less_side(before), editor_less_side(after), None, 4)
+            .with_soft_wrap(true);
         view.text_widths = (6, 6);
         view.height = 3;
         let heights: Vec<usize> = view.rows.iter().map(|row| view.row_height(row)).collect();
