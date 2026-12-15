@@ -1,7 +1,7 @@
 //! A file tree in a side panel on the left of the editor, opened and closed with `space e` and
 //! focused with `space E`. Files ignored by git are dimmed (or hidden with
-//! `editor.explorer.hide-gitignored`), files changed in git are marked (see [`git_status`]), and
-//! the panel can create, rename, move (cut and paste) and delete files.
+//! `editor.explorer.hide-gitignored`), files changed in git are marked (see the `git_status`
+//! module), and the panel can create, rename, move (cut and paste) and delete files.
 //!
 //! The panel lives in [`EditorView`], which shrinks the editor area to make room for it and hands
 //! it the keys while it is focused. Keys the panel doesn't use go to the editor keymap only when
