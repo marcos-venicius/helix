@@ -939,7 +939,9 @@ impl Explorer {
             .map(|(segments, _, _)| segments.iter().map(|(text, _)| width(text)).sum())
             .max()
             .unwrap_or(0);
-        self.hscroll = self.hscroll.min(widest.saturating_sub(names.width as usize));
+        self.hscroll = self
+            .hscroll
+            .min(widest.saturating_sub(names.width as usize));
 
         for (row, (segments, mark, is_dir)) in rows.into_iter().enumerate() {
             let y = body.y + row as u16;
@@ -1129,17 +1131,19 @@ fn refresh_later(cx: &mut compositor::Context, path: PathBuf, moved_from: Option
 /// run.
 pub fn reload_later(cx: &mut compositor::Context) {
     cx.jobs.callback(async move {
-        Ok(Callback::EditorCompositor(Box::new(|editor, compositor| {
-            let explorer = compositor
-                .find::<EditorView>()
-                .and_then(|view| view.explorer.as_mut());
-            if let Some(explorer) = explorer {
-                explorer.reload(editor);
-                if explorer.focused {
-                    explorer.sync_focus_target(editor);
+        Ok(Callback::EditorCompositor(Box::new(
+            |editor, compositor| {
+                let explorer = compositor
+                    .find::<EditorView>()
+                    .and_then(|view| view.explorer.as_mut());
+                if let Some(explorer) = explorer {
+                    explorer.reload(editor);
+                    if explorer.focused {
+                        explorer.sync_focus_target(editor);
+                    }
                 }
-            }
-        })))
+            },
+        )))
     });
 }
 
@@ -1830,10 +1834,11 @@ mod tests {
         );
         let selected = |explorer: &Explorer| {
             let path = &explorer.selected().unwrap().path;
+            // Always `/`, so the expected paths below hold on Windows too.
             path.strip_prefix(root)
                 .unwrap()
                 .to_string_lossy()
-                .into_owned()
+                .replace('\\', "/")
         };
         assert_eq!(selected(&explorer), "src");
 
